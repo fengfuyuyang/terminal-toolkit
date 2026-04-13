@@ -1,0 +1,256 @@
+import * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as path from 'path';
+
+/**
+ * 命令配置项类型
+ * - string：单条命令
+ * - string[]：多条命令，按顺序逐条发送到终端（前一条执行完才发下一条）
+ */
+export type CommandConfig = string | string[];
+
+/**
+ * 将 CommandConfig 规范化为字符串数组
+ */
+export function normalizeCommands(config: CommandConfig): string[] {
+  if (typeof config === 'string') {
+    return [config];
+  }
+  return config.filter(c => typeof c === 'string' && c.trim() !== '');
+}
+
+/**
+ * 命令条目，表示树视图中的一个节点
+ */
+export class CommandItem extends vscode.TreeItem {
+  public readonly commandConfig: CommandConfig;
+
+  constructor(
+    public readonly label: string,
+    commandConfig: CommandConfig,
+    public readonly collapsibleState: vscode.TreeItemCollapsibleState = vscode.TreeItemCollapsibleState.None
+  ) {
+    super(label, collapsibleState);
+    this.commandConfig = commandConfig;
+
+    const cmds = normalizeCommands(commandConfig);
+    const isMulti = cmds.length > 1;
+    const preview = cmds[0] ?? '';
+    const hasInput = cmds.some(c => /\$\{input:/.test(c));
+
+    // 图标
+    if (isMulti) {
+      this.iconPath = new vscode.ThemeIcon('list-ordered');
+    } else if (hasInput) {
+      this.iconPath = new vscode.ThemeIcon('edit');
+    } else {
+      this.iconPath = new vscode.ThemeIcon('terminal-bash');
+    }
+
+    // tooltip
+    if (isMulti) {
+      this.tooltip = `点击依次执行 ${cmds.length} 条命令:\n${cmds.map((c, i) => `${i + 1}. ${c}`).join('\n')}`;
+    } else {
+      this.tooltip = hasInput
+        ? `点击发送到终端（需要输入参数）:\n${preview}`
+        : `点击发送到终端:\n${preview}`;
+    }
+
+    // description 显示第一条命令预览
+    const desc = preview.length > 50 ? preview.substring(0, 50) + '...' : preview;
+    this.description = isMulti ? `[${cmds.length}条] ${desc}` : desc;
+
+    this.command = {
+      command: 'terminalCommands.runCommand',
+      title: '发送命令到终端',
+      arguments: [commandConfig]
+    };
+    this.contextValue = 'commandItem';
+  }
+}
+
+/**
+ * 命令列表树视图数据提供者
+ */
+export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
+  private _onDidChangeTreeData: vscode.EventEmitter<CommandItem | undefined | null | void> =
+    new vscode.EventEmitter<CommandItem | undefined | null | void>();
+
+  readonly onDidChangeTreeData: vscode.Event<CommandItem | undefined | null | void> =
+    this._onDidChangeTreeData.event;
+
+  private commands: Record<string, CommandConfig> = {};
+  private configWatcher: vscode.FileSystemWatcher | undefined;
+
+  constructor(private context: vscode.ExtensionContext) {
+    this.loadCommands();
+    this.setupFileWatcher();
+  }
+
+  /**
+   * 刷新树视图
+   */
+  refresh(): void {
+    this.loadCommands();
+    this._onDidChangeTreeData.fire();
+  }
+
+  /**
+   * 获取配置文件路径
+   */
+  getConfigFilePath(): string | undefined {
+    const configuredPath = vscode.workspace.getConfiguration('terminalCommands').get<string>('configFile');
+    if (configuredPath && configuredPath.trim() !== '') {
+      return configuredPath;
+    }
+
+    const workspaceFolders = vscode.workspace.workspaceFolders;
+    if (workspaceFolders && workspaceFolders.length > 0) {
+      return path.join(workspaceFolders[0].uri.fsPath, '.vscode', 'terminal-commands.json');
+    }
+
+    return undefined;
+  }
+
+  /**
+   * 打开配置文件（不存在则创建默认配置）
+   */
+  async openConfigFile(): Promise<void> {
+    const configPath = this.getConfigFilePath();
+    if (!configPath) {
+      vscode.window.showErrorMessage('未找到工作区，请先打开一个文件夹或在设置中指定配置文件路径。');
+      return;
+    }
+
+    if (!fs.existsSync(configPath)) {
+      const dir = path.dirname(configPath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      const defaultConfig: Record<string, CommandConfig> = {
+        "列出文件": "ls -la",
+        "查看Git状态": "git status",
+        "Git日志": "git log --oneline -10",
+        "安装依赖": "npm install",
+        "启动开发服务器": "npm run dev",
+        "运行测试": "npm test",
+        "查看进程": "ps aux | grep node",
+        "清屏": "clear",
+        "切换Git分支": "git checkout ${input:分支名}",
+        "新建Git分支": "git checkout -b ${input:新分支名}",
+        "SSH连接": "sshpass -p '${input:密码}' ssh ${input:用户名:root}@${input:主机地址}",
+        "拉取并重启服务": [
+          "git pull",
+          "npm install",
+          "npm run build",
+          "pm2 restart all"
+        ],
+        "提交代码": [
+          "git add .",
+          "git commit -m '${input:提交信息}'",
+          "git push"
+        ]
+      };
+      fs.writeFileSync(configPath, JSON.stringify(defaultConfig, null, 2), 'utf-8');
+      vscode.window.showInformationMessage(`已创建默认配置文件: ${configPath}`);
+    }
+
+    const doc = await vscode.workspace.openTextDocument(configPath);
+    await vscode.window.showTextDocument(doc);
+  }
+
+  /**
+   * 从配置文件加载命令
+   */
+  private loadCommands(): void {
+    const configPath = this.getConfigFilePath();
+    if (!configPath) {
+      this.commands = {};
+      return;
+    }
+
+    if (!fs.existsSync(configPath)) {
+      this.commands = {};
+      return;
+    }
+
+    try {
+      const content = fs.readFileSync(configPath, 'utf-8');
+      const parsed = JSON.parse(content);
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        this.commands = parsed as Record<string, CommandConfig>;
+      } else {
+        vscode.window.showErrorMessage('配置文件格式错误：应为 { "命令别名": "命令" 或 ["命令1","命令2"] } 格式的JSON对象。');
+        this.commands = {};
+      }
+    } catch (err) {
+      vscode.window.showErrorMessage(`读取配置文件失败: ${err instanceof Error ? err.message : String(err)}`);
+      this.commands = {};
+    }
+  }
+
+  /**
+   * 设置文件监听器，配置文件变更时自动刷新
+   */
+  private setupFileWatcher(): void {
+    const pattern = '**/.vscode/terminal-commands.json';
+    this.configWatcher = vscode.workspace.createFileSystemWatcher(pattern);
+
+    this.configWatcher.onDidChange(() => {
+      this.refresh();
+      vscode.window.showInformationMessage('Terminal Commands: 配置文件已更新，命令列表已刷新。');
+    });
+
+    this.configWatcher.onDidCreate(() => {
+      this.refresh();
+    });
+
+    this.configWatcher.onDidDelete(() => {
+      this.refresh();
+    });
+
+    this.context.subscriptions.push(this.configWatcher);
+  }
+
+  /**
+   * 实现 TreeDataProvider 接口
+   */
+  getTreeItem(element: CommandItem): vscode.TreeItem {
+    return element;
+  }
+
+  getChildren(element?: CommandItem): Thenable<CommandItem[]> {
+    if (element) {
+      return Promise.resolve([]);
+    }
+
+    const entries = Object.entries(this.commands);
+    if (entries.length === 0) {
+      const hint = new CommandItem(
+        '暂无预设命令',
+        '',
+        vscode.TreeItemCollapsibleState.None
+      );
+      hint.iconPath = new vscode.ThemeIcon('info');
+      hint.tooltip = '点击右上角齿轮图标打开配置文件，添加预设命令';
+      hint.command = {
+        command: 'terminalCommands.openConfig',
+        title: '打开配置文件',
+        arguments: []
+      };
+      return Promise.resolve([hint]);
+    }
+
+    const items = entries.map(([alias, config]) => new CommandItem(alias, config));
+    return Promise.resolve(items);
+  }
+
+  /**
+   * 销毁资源
+   */
+  dispose(): void {
+    if (this.configWatcher) {
+      this.configWatcher.dispose();
+    }
+  }
+}

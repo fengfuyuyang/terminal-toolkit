@@ -1,0 +1,26 @@
+# 依赖
+node_modules/
+
+# 编译输出
+out/
+
+# 打包产物
+*.vsix
+
+# VSCode 本地设置
+.vscode/settings.json
+.vscode/launch.json
+.vscode/tasks.json
+.vscode/*.log
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 日志
+*.log
+npm-debug.log*
+
+# 环境变量
+.env
+.env.local

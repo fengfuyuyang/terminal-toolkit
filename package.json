@@ -1,0 +1,93 @@
+{
+  "name": "terminal-commands",
+  "displayName": "Terminal Commands",
+  "description": "在侧边栏显示预设命令列表，点击即可发送到当前终端",
+  "version": "1.0.0",
+  "publisher": "local-dev",
+  "engines": {
+    "vscode": "^1.74.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "terminal",
+    "commands",
+    "shortcuts"
+  ],
+  "activationEvents": [
+    "onView:terminalCommandsView"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "terminal-commands-container",
+          "title": "Terminal Commands",
+          "icon": "$(terminal)"
+        }
+      ]
+    },
+    "views": {
+      "terminal-commands-container": [
+        {
+          "id": "terminalCommandsView",
+          "name": "预设命令列表"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "terminalCommands.runCommand",
+        "title": "发送命令到终端"
+      },
+      {
+        "command": "terminalCommands.refreshCommands",
+        "title": "刷新命令列表",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "terminalCommands.openConfig",
+        "title": "打开配置文件",
+        "icon": "$(gear)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "terminalCommands.refreshCommands",
+          "when": "view == terminalCommandsView",
+          "group": "navigation"
+        },
+        {
+          "command": "terminalCommands.openConfig",
+          "when": "view == terminalCommandsView",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Terminal Commands",
+      "properties": {
+        "terminalCommands.configFile": {
+          "type": "string",
+          "default": "",
+          "description": "预设命令配置文件路径（JSON格式）。留空则使用工作区根目录下的 .vscode/terminal-commands.json"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^18.0.0",
+    "@types/vscode": "^1.74.0",
+    "typescript": "^5.0.0",
+    "@vscode/vsce": "^2.19.0"
+  }
+}
