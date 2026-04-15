@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { CommandsProvider, CommandConfig, normalizeCommands, extractCommandOptions } from './commandsProvider';
+import { CommandsProvider, CommandConfig, normalizeCommands, extractCommandOptions, getSlotKeybindingLabel } from './commandsProvider';
 
 /**
  * 解析命令中的占位符，依次弹出输入框让用户填写
@@ -229,11 +229,34 @@ export function activate(context: vscode.ExtensionContext) {
     }
   );
 
+  // 注册：快捷键槽位命令（slot 1-9）
+  // 用户在配置文件中通过 "slot": N 将命令绑定到对应槽位
+  // 默认快捷键为 Ctrl+Shift+N（Mac: Cmd+Shift+N），可在 VSCode 键盘快捷键中自定义
+  const slotDisposables = Array.from({ length: 9 }, (_, i) => {
+    const slotNum = i + 1;
+    return vscode.commands.registerCommand(
+      `terminalCommands.runSlot${slotNum}`,
+      async () => {
+        const slotConfig = commandsProvider.getSlotCommand(slotNum);
+        if (!slotConfig) {
+          vscode.window.showWarningMessage(
+            `快捷键槽位 ${slotNum}（${getSlotKeybindingLabel(slotNum)}）未绑定任何命令。\n` +
+            `请在配置文件中为命令添加 "slot": ${slotNum} 字段。`
+          );
+          return;
+        }
+        // 复用 runCommand 逻辑
+        await vscode.commands.executeCommand('terminalCommands.runCommand', slotConfig);
+      }
+    );
+  });
+
   context.subscriptions.push(
     treeView,
     runCommandDisposable,
     refreshDisposable,
-    openConfigDisposable
+    openConfigDisposable,
+    ...slotDisposables
   );
 }
 

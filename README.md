@@ -1,11 +1,12 @@
 # Terminal Commands
 
-一个 VSCode 插件，让你在侧边栏管理并一键发送预设命令到终端，支持动态参数输入、多命令顺序执行、SSH 自动密码填充和新开终端执行。
+一个 VSCode 插件，让你在侧边栏管理并一键发送预设命令到终端，支持动态参数输入、多命令顺序执行、SSH 自动密码填充、新开终端执行和**键盘快捷键**。
 
 ## 功能特性
 
 - 📋 在活动栏侧边栏显示所有预设命令列表
 - ⚡ 点击命令即可发送到当前活动终端
+- ⌨️ 支持为命令绑定**快捷键槽位**（`Ctrl+Shift+1` ~ `Ctrl+Shift+9`），无需点击即可执行
 - ✏️ 支持 `${input:变量名}` 占位符，点击时弹出输入框
 - 🔒 变量名含"密码"/"password"/"pwd"时自动隐藏输入内容
 - 📋 支持多条命令顺序执行（逐条发送到终端，支持 shell 切换、用户切换等场景）
@@ -104,6 +105,47 @@
 }
 ```
 
+### 绑定键盘快捷键（slot 字段）
+
+使用**对象格式**配置命令，设置 `slot` 字段（1-9）将命令绑定到对应快捷键槽位。绑定后无需点击侧边栏，直接按快捷键即可执行：
+
+```json
+{
+  "启动开发服务器": {
+    "command": "npm run dev",
+    "slot": 1
+  },
+  "运行测试": {
+    "command": "npm test",
+    "slot": 2
+  },
+  "提交代码": {
+    "command": ["git add .", "git commit -m '${input:提交信息}'", "git push"],
+    "slot": 3
+  }
+}
+```
+
+**默认快捷键映射：**
+
+| 槽位 | Windows / Linux | macOS |
+|------|----------------|-------|
+| slot: 1 | `Ctrl+Shift+1` | `Cmd+Shift+1` |
+| slot: 2 | `Ctrl+Shift+2` | `Cmd+Shift+2` |
+| slot: 3 | `Ctrl+Shift+3` | `Cmd+Shift+3` |
+| slot: 4 | `Ctrl+Shift+4` | `Cmd+Shift+4` |
+| slot: 5 | `Ctrl+Shift+5` | `Cmd+Shift+5` |
+| slot: 6 | `Ctrl+Shift+6` | `Cmd+Shift+6` |
+| slot: 7 | `Ctrl+Shift+7` | `Cmd+Shift+7` |
+| slot: 8 | `Ctrl+Shift+8` | `Cmd+Shift+8` |
+| slot: 9 | `Ctrl+Shift+9` | `Cmd+Shift+9` |
+
+> **自定义快捷键**：在 VSCode 键盘快捷键设置（`Ctrl+K Ctrl+S`）中搜索 `terminalCommands.runSlot`，可为每个槽位重新绑定任意快捷键。
+
+> **注意**：每个槽位只能绑定一个命令。若某槽位未绑定命令，按下快捷键时会弹出提示。
+
+绑定了槽位的命令在侧边栏中会显示 ⌨️ 键盘图标，并在 tooltip 中显示对应快捷键。
+
 ### 在新终端中执行（对象格式）
 
 使用**对象格式**配置命令，设置 `newTerminal: true`，每次点击都会**新开一个终端**执行，适合 SSH 连接、长期运行的服务等场景：
@@ -133,6 +175,9 @@
 | `command` | `string \| string[]` | ✅ | 命令内容，单条字符串或多条字符串数组 |
 | `newTerminal` | `boolean` | ❌ | `true` 时每次点击新开一个终端，默认 `false` |
 | `terminalName` | `string` | ❌ | 新终端的名称，仅 `newTerminal: true` 时有效 |
+| `slot` | `number` | ❌ | 绑定快捷键槽位（1-9），对应 `Ctrl+Shift+N` |
+
+### 完整示例配置
 
 ### 完整示例配置
 
@@ -145,9 +190,13 @@
   "启动开发服务器": {
     "command": "npm run dev",
     "newTerminal": true,
-    "terminalName": "Dev Server"
+    "terminalName": "Dev Server",
+    "slot": 1
   },
-  "运行测试": "npm test",
+  "运行测试": {
+    "command": "npm test",
+    "slot": 2
+  },
   "清屏": "clear",
   "切换Git分支": "git checkout ${input:分支名}",
   "新建Git分支": "git checkout -b ${input:新分支名}",
@@ -166,19 +215,21 @@
     "npm run build",
     "pm2 restart all"
   ],
-  "提交代码": [
-    "git add .",
-    "git commit -m '${input:提交信息}'",
-    "git push"
-  ]
+  "提交代码": {
+    "command": [
+      "git add .",
+      "git commit -m '${input:提交信息}'",
+      "git push"
+    ],
+    "slot": 3
+  }
 }
-```
-
 ## 图标说明
 
 | 图标 | 含义 |
 |------|------|
 | 🖥️ 新终端图标 | 配置了 `newTerminal: true`，点击新开终端执行 |
+| ⌨️ 键盘图标 | 配置了 `slot`，已绑定快捷键 |
 | 🖥️ 终端图标 | 普通命令，发送到当前终端 |
 | ✏️ 编辑图标 | 需要输入参数的命令 |
 | 📋 列表图标 | 多条命令顺序执行 |

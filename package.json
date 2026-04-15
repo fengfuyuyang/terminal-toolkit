@@ -2,7 +2,7 @@
   "name": "terminal-commands",
   "displayName": "Terminal Commands",
   "description": "在侧边栏显示预设命令列表，点击即可发送到当前终端",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "publisher": "local-dev",
   "engines": {
     "vscode": "^1.74.0"
@@ -51,6 +51,89 @@
         "command": "terminalCommands.openConfig",
         "title": "打开配置文件",
         "icon": "$(gear)"
+      },
+      {
+        "command": "terminalCommands.runSlot1",
+        "title": "Terminal Commands: 执行快捷键槽位 1"
+      },
+      {
+        "command": "terminalCommands.runSlot2",
+        "title": "Terminal Commands: 执行快捷键槽位 2"
+      },
+      {
+        "command": "terminalCommands.runSlot3",
+        "title": "Terminal Commands: 执行快捷键槽位 3"
+      },
+      {
+        "command": "terminalCommands.runSlot4",
+        "title": "Terminal Commands: 执行快捷键槽位 4"
+      },
+      {
+        "command": "terminalCommands.runSlot5",
+        "title": "Terminal Commands: 执行快捷键槽位 5"
+      },
+      {
+        "command": "terminalCommands.runSlot6",
+        "title": "Terminal Commands: 执行快捷键槽位 6"
+      },
+      {
+        "command": "terminalCommands.runSlot7",
+        "title": "Terminal Commands: 执行快捷键槽位 7"
+      },
+      {
+        "command": "terminalCommands.runSlot8",
+        "title": "Terminal Commands: 执行快捷键槽位 8"
+      },
+      {
+        "command": "terminalCommands.runSlot9",
+        "title": "Terminal Commands: 执行快捷键槽位 9"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "terminalCommands.runSlot1",
+        "key": "ctrl+shift+1",
+        "mac": "cmd+shift+1"
+      },
+      {
+        "command": "terminalCommands.runSlot2",
+        "key": "ctrl+shift+2",
+        "mac": "cmd+shift+2"
+      },
+      {
+        "command": "terminalCommands.runSlot3",
+        "key": "ctrl+shift+3",
+        "mac": "cmd+shift+3"
+      },
+      {
+        "command": "terminalCommands.runSlot4",
+        "key": "ctrl+shift+4",
+        "mac": "cmd+shift+4"
+      },
+      {
+        "command": "terminalCommands.runSlot5",
+        "key": "ctrl+shift+5",
+        "mac": "cmd+shift+5"
+      },
+      {
+        "command": "terminalCommands.runSlot6",
+        "key": "ctrl+shift+6",
+        "mac": "cmd+shift+6"
+      },
+      {
+        "command": "terminalCommands.runSlot7",
+        "key": "ctrl+shift+7",
+        "mac": "cmd+shift+7"
+      },
+      {
+        "command": "terminalCommands.runSlot8",
+        "key": "ctrl+shift+8",
+        "mac": "cmd+shift+8"
+      },
+      {
+        "command": "terminalCommands.runSlot9",
+        "key": "ctrl+shift+9",
+        "mac": "cmd+shift+9"
       }
     ],
     "menus": {

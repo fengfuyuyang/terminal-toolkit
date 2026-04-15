@@ -12,6 +12,12 @@ export interface CommandConfigObject {
   newTerminal?: boolean;
   /** 新终端的名称，仅 newTerminal=true 时有效 */
   terminalName?: string;
+  /**
+   * 绑定快捷键槽位（1-9）
+   * 槽位对应默认快捷键：Ctrl+Shift+1 ~ Ctrl+Shift+9（Mac: Cmd+Shift+1 ~ Cmd+Shift+9）
+   * 可在 VSCode 键盘快捷键设置中自定义（搜索 terminalCommands.runSlot）
+   */
+  slot?: number;
 }
 
 /**
@@ -48,14 +54,24 @@ export function normalizeCommands(config: CommandConfig): string[] {
 /**
  * 从 CommandConfig 中提取选项
  */
-export function extractCommandOptions(config: CommandConfig): { newTerminal: boolean; terminalName?: string } {
+export function extractCommandOptions(config: CommandConfig): { newTerminal: boolean; terminalName?: string; slot?: number } {
   if (typeof config === 'string' || Array.isArray(config)) {
     return { newTerminal: false };
   }
   return {
     newTerminal: config.newTerminal === true,
-    terminalName: config.terminalName
+    terminalName: config.terminalName,
+    slot: config.slot
   };
+}
+
+/**
+ * 获取槽位对应的快捷键显示文本
+ */
+export function getSlotKeybindingLabel(slot: number): string {
+  const isMac = process.platform === 'darwin';
+  const modifier = isMac ? '⌘⇧' : 'Ctrl+Shift+';
+  return `${modifier}${slot}`;
 }
 
 /**
@@ -79,9 +95,14 @@ export class CommandItem extends vscode.TreeItem {
     const hasInput = cmds.some(c => /\$\{input:/.test(c));
     const isNewTerminal = opts.newTerminal;
 
+    const slot = opts.slot;
+    const hasSlot = typeof slot === 'number' && slot >= 1 && slot <= 9;
+
     // 图标：新终端优先显示特殊图标
     if (isNewTerminal) {
       this.iconPath = new vscode.ThemeIcon('terminal-new');
+    } else if (hasSlot) {
+      this.iconPath = new vscode.ThemeIcon('keyboard');
     } else if (isMulti) {
       this.iconPath = new vscode.ThemeIcon('list-ordered');
     } else if (hasInput) {
@@ -94,20 +115,24 @@ export class CommandItem extends vscode.TreeItem {
     const newTerminalHint = isNewTerminal
       ? `\n🖥️ 将在新终端${opts.terminalName ? `「${opts.terminalName}」` : ''}中执行`
       : '';
+    const slotHint = hasSlot
+      ? `\n⌨️ 快捷键：${getSlotKeybindingLabel(slot!)}（槽位 ${slot}）`
+      : '';
     if (isMulti) {
-      this.tooltip = `点击依次执行 ${cmds.length} 条命令:${newTerminalHint}\n${cmds.map((c, i) => `${i + 1}. ${c}`).join('\n')}`;
+      this.tooltip = `点击依次执行 ${cmds.length} 条命令:${newTerminalHint}${slotHint}\n${cmds.map((c, i) => `${i + 1}. ${c}`).join('\n')}`;
     } else {
       this.tooltip = hasInput
-        ? `点击发送到终端（需要输入参数）:${newTerminalHint}\n${preview}`
-        : `点击发送到终端:${newTerminalHint}\n${preview}`;
+        ? `点击发送到终端（需要输入参数）:${newTerminalHint}${slotHint}\n${preview}`
+        : `点击发送到终端:${newTerminalHint}${slotHint}\n${preview}`;
     }
 
     // description 显示第一条命令预览，新终端加标记
     const desc = preview.length > 50 ? preview.substring(0, 50) + '...' : preview;
     const newTerminalTag = isNewTerminal ? '[新终端] ' : '';
+    const slotTag = hasSlot ? `[⌨${slot}] ` : '';
     this.description = isMulti
-      ? `${newTerminalTag}[${cmds.length}条] ${desc}`
-      : `${newTerminalTag}${desc}`;
+      ? `${newTerminalTag}${slotTag}[${cmds.length}条] ${desc}`
+      : `${newTerminalTag}${slotTag}${desc}`;
 
     this.command = {
       command: 'terminalCommands.runCommand',
@@ -142,6 +167,23 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
   refresh(): void {
     this.loadCommands();
     this._onDidChangeTreeData.fire();
+  }
+
+  /**
+   * 根据槽位编号（1-9）查找绑定的命令配置
+   * 返回 undefined 表示该槽位未绑定任何命令
+   */
+  getSlotCommand(slot: number): CommandConfig | undefined {
+    for (const config of Object.values(this.commands)) {
+      if (
+        typeof config === 'object' &&
+        !Array.isArray(config) &&
+        (config as CommandConfigObject).slot === slot
+      ) {
+        return config;
+      }
+    }
+    return undefined;
   }
 
   /**
@@ -181,8 +223,14 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
         "查看Git状态": "git status",
         "Git日志": "git log --oneline -10",
         "安装依赖": "npm install",
-        "启动开发服务器": "npm run dev",
-        "运行测试": "npm test",
+        "启动开发服务器": {
+          "command": "npm run dev",
+          "slot": 1
+        },
+        "运行测试": {
+          "command": "npm test",
+          "slot": 2
+        },
         "查看进程": "ps aux | grep node",
         "清屏": "clear",
         "切换Git分支": "git checkout ${input:分支名}",
@@ -202,11 +250,14 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
           "npm run build",
           "pm2 restart all"
         ],
-        "提交代码": [
-          "git add .",
-          "git commit -m '${input:提交信息}'",
-          "git push"
-        ]
+        "提交代码": {
+          "command": [
+            "git add .",
+            "git commit -m '${input:提交信息}'",
+            "git push"
+          ],
+          "slot": 3
+        }
       };
       fs.writeFileSync(configPath, JSON.stringify(defaultConfig, null, 2), 'utf-8');
       vscode.window.showInformationMessage(`已创建默认配置文件: ${configPath}`);
