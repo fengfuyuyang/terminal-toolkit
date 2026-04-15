@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { CommandsProvider, CommandConfig, normalizeCommands } from './commandsProvider';
+import { CommandsProvider, CommandConfig, normalizeCommands, extractCommandOptions } from './commandsProvider';
 
 /**
  * 解析命令中的占位符，依次弹出输入框让用户填写
@@ -12,6 +12,20 @@ import { CommandsProvider, CommandConfig, normalizeCommands } from './commandsPr
  *   "git checkout -b ${input:分支名}"
  *   "sshpass -p '${input:密码}' ssh root@192.168.1.100"
  *   "git commit -m '${input:提交信息}'"
+ *
+ * ─────────────────────────────────────────────────────────────
+ * SSH 自动密码填充（无需用户手动输入）：
+ *   在命令列表中，将 ssh 命令和密码分两行配置即可：
+ *
+ *   "SSH登录服务器": [
+ *     "ssh root@192.168.1.100",
+ *     "mypassword123"
+ *   ]
+ *
+ *   插件检测到第一行为 ssh 命令时，会自动等待终端出现密码提示，
+ *   然后将第二行内容作为密码自动发送。
+ *   等待时间可通过设置 terminalCommands.sshPasswordDelay（毫秒）调整，默认 2000ms。
+ * ─────────────────────────────────────────────────────────────
  */
 async function resolveInputPlaceholders(text: string): Promise<string | undefined> {
   const placeholderRegex = /\$\{input:([^}:]+)(?::([^}]*))?\}/g;
@@ -116,6 +130,25 @@ async function resolveAllCommands(cmds: string[]): Promise<string[] | undefined>
   );
 }
 
+/**
+ * 判断命令是否为 SSH 命令（需要等待密码提示）
+ * 匹配 ssh [options] [user@]host 形式，排除 sshpass
+ */
+function isSshCommand(cmd: string): boolean {
+  const trimmed = cmd.trim();
+  if (/^sshpass\b/.test(trimmed)) {
+    return false;
+  }
+  return /^ssh\s+/.test(trimmed);
+}
+
+/**
+ * 延迟指定毫秒
+ */
+function delay(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 export function activate(context: vscode.ExtensionContext) {
   console.log('Terminal Commands 插件已激活');
 
@@ -145,17 +178,36 @@ export function activate(context: vscode.ExtensionContext) {
         return; // 用户取消
       }
 
-      // 获取当前活动终端，没有则创建新终端
-      let terminal = vscode.window.activeTerminal;
-      if (!terminal) {
-        terminal = vscode.window.createTerminal('Terminal Commands');
+      // 提取命令选项（newTerminal、terminalName）
+      const opts = extractCommandOptions(commandConfig);
+
+      let terminal: vscode.Terminal;
+      if (opts.newTerminal) {
+        // 新开一个终端
+        const termName = opts.terminalName || 'Terminal Commands';
+        terminal = vscode.window.createTerminal(termName);
+      } else {
+        // 复用当前活动终端，没有则创建
+        terminal = vscode.window.activeTerminal
+          ?? vscode.window.createTerminal('Terminal Commands');
       }
       terminal.show(true);
 
-      // 逐条发送命令，模拟用户手动逐行输入
-      // 不使用 && 拼接，避免 shell 切换（su/ssh/bash 等）导致后续命令无法执行
-      for (const cmd of resolvedCmds) {
+      // 逐条发送命令
+      // 若当前命令是 SSH 命令，且后面还有命令（如密码），则延迟发送后续命令
+      // 等待终端出现密码提示后再自动填充
+      for (let i = 0; i < resolvedCmds.length; i++) {
+        const cmd = resolvedCmds[i];
         terminal.sendText(cmd);
+
+        // 如果当前是 SSH 命令，且后面还有内容（密码行），延迟等待密码提示
+        if (isSshCommand(cmd) && i + 1 < resolvedCmds.length) {
+          // 获取配置的延迟时间，默认 2000ms
+          const sshPasswordDelay = vscode.workspace
+            .getConfiguration('terminalCommands')
+            .get<number>('sshPasswordDelay', 2000);
+          await delay(sshPasswordDelay);
+        }
       }
     }
   );

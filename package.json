@@ -2,7 +2,7 @@
   "name": "terminal-commands",
   "displayName": "Terminal Commands",
   "description": "在侧边栏显示预设命令列表，点击即可发送到当前终端",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "local-dev",
   "engines": {
     "vscode": "^1.74.0"
@@ -74,6 +74,11 @@
           "type": "string",
           "default": "",
           "description": "预设命令配置文件路径（JSON格式）。留空则使用工作区根目录下的 .vscode/terminal-commands.json"
+        },
+        "terminalCommands.sshPasswordDelay": {
+          "type": "number",
+          "default": 2000,
+          "description": "SSH 命令发送后等待密码提示的延迟时间（毫秒）。当命令列表第一行为 ssh 命令、第二行为密码时，插件会在此延迟后自动发送密码。默认 2000ms，网络较慢时可适当增大。"
         }
       }
     }

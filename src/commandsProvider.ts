@@ -3,20 +3,59 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 /**
- * 命令配置项类型
- * - string：单条命令
- * - string[]：多条命令，按顺序逐条发送到终端（前一条执行完才发下一条）
+ * 对象格式的命令配置，支持额外选项
  */
-export type CommandConfig = string | string[];
+export interface CommandConfigObject {
+  /** 命令内容，单条字符串或多条字符串数组 */
+  command: string | string[];
+  /** 是否在新终端中执行，默认 false */
+  newTerminal?: boolean;
+  /** 新终端的名称，仅 newTerminal=true 时有效 */
+  terminalName?: string;
+}
 
 /**
- * 将 CommandConfig 规范化为字符串数组
+ * 命令配置项类型
+ * - string：单条命令
+ * - string[]：多条命令，按顺序逐条发送到终端
+ * - CommandConfigObject：带选项的命令配置（支持 newTerminal 等）
+ *
+ * 示例：
+ *   "列出文件": "ls -la"
+ *   "提交代码": ["git add .", "git commit -m 'msg'", "git push"]
+ *   "SSH登录": { "command": ["ssh root@host", "mypassword"], "newTerminal": true, "terminalName": "SSH-服务器" }
+ */
+export type CommandConfig = string | string[] | CommandConfigObject;
+
+/**
+ * 将 CommandConfig 规范化为字符串数组（仅命令内容）
  */
 export function normalizeCommands(config: CommandConfig): string[] {
   if (typeof config === 'string') {
     return [config];
   }
-  return config.filter(c => typeof c === 'string' && c.trim() !== '');
+  if (Array.isArray(config)) {
+    return config.filter(c => typeof c === 'string' && c.trim() !== '');
+  }
+  // CommandConfigObject
+  const cmd = config.command;
+  if (typeof cmd === 'string') {
+    return [cmd];
+  }
+  return cmd.filter(c => typeof c === 'string' && c.trim() !== '');
+}
+
+/**
+ * 从 CommandConfig 中提取选项
+ */
+export function extractCommandOptions(config: CommandConfig): { newTerminal: boolean; terminalName?: string } {
+  if (typeof config === 'string' || Array.isArray(config)) {
+    return { newTerminal: false };
+  }
+  return {
+    newTerminal: config.newTerminal === true,
+    terminalName: config.terminalName
+  };
 }
 
 /**
@@ -34,12 +73,16 @@ export class CommandItem extends vscode.TreeItem {
     this.commandConfig = commandConfig;
 
     const cmds = normalizeCommands(commandConfig);
+    const opts = extractCommandOptions(commandConfig);
     const isMulti = cmds.length > 1;
     const preview = cmds[0] ?? '';
     const hasInput = cmds.some(c => /\$\{input:/.test(c));
+    const isNewTerminal = opts.newTerminal;
 
-    // 图标
-    if (isMulti) {
+    // 图标：新终端优先显示特殊图标
+    if (isNewTerminal) {
+      this.iconPath = new vscode.ThemeIcon('terminal-new');
+    } else if (isMulti) {
       this.iconPath = new vscode.ThemeIcon('list-ordered');
     } else if (hasInput) {
       this.iconPath = new vscode.ThemeIcon('edit');
@@ -48,17 +91,23 @@ export class CommandItem extends vscode.TreeItem {
     }
 
     // tooltip
+    const newTerminalHint = isNewTerminal
+      ? `\n🖥️ 将在新终端${opts.terminalName ? `「${opts.terminalName}」` : ''}中执行`
+      : '';
     if (isMulti) {
-      this.tooltip = `点击依次执行 ${cmds.length} 条命令:\n${cmds.map((c, i) => `${i + 1}. ${c}`).join('\n')}`;
+      this.tooltip = `点击依次执行 ${cmds.length} 条命令:${newTerminalHint}\n${cmds.map((c, i) => `${i + 1}. ${c}`).join('\n')}`;
     } else {
       this.tooltip = hasInput
-        ? `点击发送到终端（需要输入参数）:\n${preview}`
-        : `点击发送到终端:\n${preview}`;
+        ? `点击发送到终端（需要输入参数）:${newTerminalHint}\n${preview}`
+        : `点击发送到终端:${newTerminalHint}\n${preview}`;
     }
 
-    // description 显示第一条命令预览
+    // description 显示第一条命令预览，新终端加标记
     const desc = preview.length > 50 ? preview.substring(0, 50) + '...' : preview;
-    this.description = isMulti ? `[${cmds.length}条] ${desc}` : desc;
+    const newTerminalTag = isNewTerminal ? '[新终端] ' : '';
+    this.description = isMulti
+      ? `${newTerminalTag}[${cmds.length}条] ${desc}`
+      : `${newTerminalTag}${desc}`;
 
     this.command = {
       command: 'terminalCommands.runCommand',
@@ -138,7 +187,15 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
         "清屏": "clear",
         "切换Git分支": "git checkout ${input:分支名}",
         "新建Git分支": "git checkout -b ${input:新分支名}",
-        "SSH连接": "sshpass -p '${input:密码}' ssh ${input:用户名:root}@${input:主机地址}",
+        "SSH连接(自动填充密码)": {
+          "command": [
+            "ssh root@192.168.1.100",
+            "your_password_here"
+          ],
+          "newTerminal": true,
+          "terminalName": "SSH-服务器"
+        },
+        "SSH连接(交互输入密码)": "ssh ${input:用户名:root}@${input:主机地址}",
         "拉取并重启服务": [
           "git pull",
           "npm install",

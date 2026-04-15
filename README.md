@@ -1,6 +1,6 @@
 # Terminal Commands
 
-一个 VSCode 插件，让你在侧边栏管理并一键发送预设命令到终端，支持动态参数输入和多命令顺序执行。
+一个 VSCode 插件，让你在侧边栏管理并一键发送预设命令到终端，支持动态参数输入、多命令顺序执行、SSH 自动密码填充和新开终端执行。
 
 ## 功能特性
 
@@ -9,6 +9,8 @@
 - ✏️ 支持 `${input:变量名}` 占位符，点击时弹出输入框
 - 🔒 变量名含"密码"/"password"/"pwd"时自动隐藏输入内容
 - 📋 支持多条命令顺序执行（逐条发送到终端，支持 shell 切换、用户切换等场景）
+- 🔑 SSH 命令后跟密码行，自动等待密码提示并填充（无需手动输入）
+- 🖥️ 支持指定命令在**新终端**中执行，并可自定义终端名称
 - 📝 通过 JSON 文件灵活配置命令
 - 🔄 配置文件修改后自动刷新列表
 - ➕ 支持自定义配置文件路径
@@ -39,7 +41,6 @@
 {
   "切换Git分支": "git checkout ${input:分支名}",
   "新建Git分支": "git checkout -b ${input:新分支名}",
-  "SSH连接": "sshpass -p '${input:密码}' ssh ${input:用户名:root}@${input:主机地址}",
   "Docker运行": "docker run -p ${input:本地端口:8080}:80 ${input:镜像名}"
 }
 ```
@@ -65,31 +66,73 @@
     "git add .",
     "git commit -m '${input:提交信息}'",
     "git push"
-  ],
-  "部署到服务器": [
-    "npm run build",
-    "sshpass -p '${input:密码}' scp -r dist/ root@${input:服务器地址}:/var/www/html/"
   ]
 }
 ```
 
 > 多条命令中同样支持 `${input:...}` 占位符，所有命令的参数会在执行前统一收集。
 
-### SSH 自动输入密码
+### SSH 自动密码填充（无需手动输入）
 
-直接使用 `sshpass` 命令，配合 `${input:密码}` 占位符（输入时自动隐藏内容）：
+将 `ssh` 命令和密码**分两行**配置，插件会在发送 ssh 命令后自动等待密码提示，然后自动发送密码，**全程无需用户操作**：
 
 ```json
 {
-  "SSH到服务器": "sshpass -p '${input:密码}' ssh ${input:用户名:root}@${input:主机地址}",
-  "SCP上传文件": "sshpass -p '${input:密码}' scp ${input:本地文件} root@${input:主机地址}:${input:远程路径:/tmp/}"
+  "SSH登录服务器": [
+    "ssh root@192.168.1.100",
+    "your_password_here"
+  ]
 }
 ```
 
-> 需要系统安装 `sshpass`：
-> - Ubuntu/Debian：`sudo apt install sshpass`
-> - macOS：`brew install sshpass`
-> - CentOS/RHEL：`sudo yum install sshpass`
+> **原理**：插件检测到第一行为 `ssh` 命令时，自动延迟等待终端出现密码提示，再发送下一行内容作为密码。
+>
+> 等待时间默认 **2000ms**，网络较慢时可在设置中调大 `terminalCommands.sshPasswordDelay`。
+
+也可以结合 `newTerminal` 在新终端中执行（见下节）：
+
+```json
+{
+  "SSH登录服务器": {
+    "command": [
+      "ssh root@192.168.1.100",
+      "your_password_here"
+    ],
+    "newTerminal": true,
+    "terminalName": "SSH-服务器"
+  }
+}
+```
+
+### 在新终端中执行（对象格式）
+
+使用**对象格式**配置命令，设置 `newTerminal: true`，每次点击都会**新开一个终端**执行，适合 SSH 连接、长期运行的服务等场景：
+
+```json
+{
+  "SSH登录服务器": {
+    "command": ["ssh root@192.168.1.100", "your_password_here"],
+    "newTerminal": true,
+    "terminalName": "SSH-服务器"
+  },
+  "启动前端服务": {
+    "command": "npm run dev",
+    "newTerminal": true,
+    "terminalName": "前端Dev"
+  },
+  "启动后端服务": {
+    "command": ["cd backend", "npm start"],
+    "newTerminal": true,
+    "terminalName": "后端API"
+  }
+}
+```
+
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| `command` | `string \| string[]` | ✅ | 命令内容，单条字符串或多条字符串数组 |
+| `newTerminal` | `boolean` | ❌ | `true` 时每次点击新开一个终端，默认 `false` |
+| `terminalName` | `string` | ❌ | 新终端的名称，仅 `newTerminal: true` 时有效 |
 
 ### 完整示例配置
 
@@ -99,12 +142,24 @@
   "查看Git状态": "git status",
   "Git日志": "git log --oneline -10",
   "安装依赖": "npm install",
-  "启动开发服务器": "npm run dev",
+  "启动开发服务器": {
+    "command": "npm run dev",
+    "newTerminal": true,
+    "terminalName": "Dev Server"
+  },
   "运行测试": "npm test",
   "清屏": "clear",
   "切换Git分支": "git checkout ${input:分支名}",
   "新建Git分支": "git checkout -b ${input:新分支名}",
-  "SSH连接": "sshpass -p '${input:密码}' ssh ${input:用户名:root}@${input:主机地址}",
+  "SSH登录(自动填充密码)": {
+    "command": [
+      "ssh root@192.168.1.100",
+      "your_password_here"
+    ],
+    "newTerminal": true,
+    "terminalName": "SSH-服务器"
+  },
+  "SSH连接(交互输入密码)": "ssh ${input:用户名:root}@${input:主机地址}",
   "拉取并重启服务": [
     "git pull",
     "npm install",
@@ -123,7 +178,8 @@
 
 | 图标 | 含义 |
 |------|------|
-| 🖥️ 终端图标 | 普通命令，直接发送 |
+| 🖥️ 新终端图标 | 配置了 `newTerminal: true`，点击新开终端执行 |
+| 🖥️ 终端图标 | 普通命令，发送到当前终端 |
 | ✏️ 编辑图标 | 需要输入参数的命令 |
 | 📋 列表图标 | 多条命令顺序执行 |
 
@@ -139,6 +195,7 @@
 | 设置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
 | `terminalCommands.configFile` | string | `""` | 自定义配置文件路径。留空则使用工作区 `.vscode/terminal-commands.json` |
+| `terminalCommands.sshPasswordDelay` | number | `2000` | SSH 命令发送后等待密码提示的延迟时间（毫秒）。网络较慢时可适当增大 |
 
 ## 开发与构建
 
