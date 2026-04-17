@@ -2,7 +2,7 @@
   "name": "terminal-commands",
   "displayName": "Terminal Commands",
   "description": "在侧边栏显示预设命令列表，点击即可发送到当前终端",
-  "version": "1.0.2",
+  "version": "1.0.5",
   "publisher": "local-dev",
   "engines": {
     "vscode": "^1.74.0"
@@ -41,6 +41,16 @@
       {
         "command": "terminalCommands.runCommand",
         "title": "发送命令到终端"
+      },
+      {
+        "command": "terminalCommands.startKeepAlive",
+        "title": "Terminal Commands: 启动当前终端保活",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "terminalCommands.stopKeepAlive",
+        "title": "Terminal Commands: 停止当前终端保活",
+        "icon": "$(debug-stop)"
       },
       {
         "command": "terminalCommands.refreshCommands",
@@ -138,6 +148,16 @@
     ],
     "menus": {
       "view/title": [
+        {
+          "command": "terminalCommands.startKeepAlive",
+          "when": "view == terminalCommandsView",
+          "group": "navigation"
+        },
+        {
+          "command": "terminalCommands.stopKeepAlive",
+          "when": "view == terminalCommandsView",
+          "group": "navigation"
+        },
         {
           "command": "terminalCommands.refreshCommands",
           "when": "view == terminalCommandsView",

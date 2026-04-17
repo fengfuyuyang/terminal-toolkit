@@ -1,6 +1,6 @@
 # Terminal Commands
 
-一个 VSCode 插件，让你在侧边栏管理并一键发送预设命令到终端，支持动态参数输入、多命令顺序执行、SSH 自动密码填充、新开终端执行和**键盘快捷键**。
+一个 VSCode 插件，让你在侧边栏管理并一键发送预设命令到终端，支持动态参数输入、多命令顺序执行、SSH 自动密码填充、新开终端执行、**新建终端延迟等待**、**终端保活**和**键盘快捷键**。
 
 ## 功能特性
 
@@ -12,7 +12,9 @@
 - 📋 支持多条命令顺序执行（逐条发送到终端，支持 shell 切换、用户切换等场景）
 - 🔑 SSH 命令后跟密码行，自动等待密码提示并填充（无需手动输入）
 - 🖥️ 支持指定命令在**新终端**中执行，并可自定义终端名称
-- 📝 通过 JSON 文件灵活配置命令
+- ⏳ 支持新建终端后**延迟等待**再执行命令，解决 Python 虚拟环境等自动激活场景
+- 💓 支持**终端保活**，定期发送心跳防止 SSH 等连接因无操作超时断开
+- 📄 通过 JSON 文件灵活配置命令
 - 🔄 配置文件修改后自动刷新列表
 - ➕ 支持自定义配置文件路径
 
@@ -175,9 +177,63 @@
 | `command` | `string \| string[]` | ✅ | 命令内容，单条字符串或多条字符串数组 |
 | `newTerminal` | `boolean` | ❌ | `true` 时每次点击新开一个终端，默认 `false` |
 | `terminalName` | `string` | ❌ | 新终端的名称，仅 `newTerminal: true` 时有效 |
+| `newTerminalDelay` | `number` | ❌ | 新建终端后等待多少毫秒再执行命令，仅 `newTerminal: true` 时有效。适用于终端启动时自动激活 Python 虚拟环境等场景 |
+| `keepAlive` | `number` | ❌ | 终端保活间隔（秒），仅 `newTerminal: true` 时有效。定期发送心跳防止 SSH 连接超时断开，终端关闭后自动停止 |
 | `slot` | `number` | ❌ | 绑定快捷键槽位（1-9），对应 `Ctrl+Shift+N` |
 
-### 完整示例配置
+### 新建终端延迟等待（newTerminalDelay）
+
+当终端启动时会自动激活 Python 虚拟环境（如 conda、venv）或执行其他初始化脚本时，插件若立即发送命令可能导致命令在错误的环境中运行。通过设置 `newTerminalDelay`，可以让插件等待终端初始化完成后再执行命令：
+
+```json
+{
+  "激活虚拟环境并运行": {
+    "command": "python train.py",
+    "newTerminal": true,
+    "terminalName": "训练任务",
+    "newTerminalDelay": 3000
+  },
+  "普通命令（无需等待）": {
+    "command": "echo hello",
+    "newTerminal": true
+  }
+}
+```
+
+> **说明**：`newTerminalDelay` 单位为毫秒，仅在 `newTerminal: true` 时生效。根据虚拟环境激活所需时间调整，通常 2000~5000ms 即可。不需要等待的命令无需设置此字段。
+
+### 终端保活（keepAlive）
+
+SSH 连接堡垒机或目标机时，服务器通常会在一段时间无操作后自动断开连接。通过设置 `keepAlive`，插件会定期向终端发送空白心跳，保持连接活跃：
+
+```json
+{
+  "SSH连接堡垒机": {
+    "command": [
+      "ssh user@jump-host",
+      "your_password_here"
+    ],
+    "newTerminal": true,
+    "terminalName": "堡垒机",
+    "keepAlive": 60
+  },
+  "SSH跳转目标机": {
+    "command": [
+      "ssh user@target-host",
+      "target_password_here"
+    ],
+    "newTerminal": true,
+    "terminalName": "目标机",
+    "keepAlive": 60
+  }
+}
+```
+
+> **说明**：
+> - `keepAlive` 单位为**秒**，仅在 `newTerminal: true` 时生效
+> - 插件每隔指定秒数向终端发送一个空字符（不执行任何命令），刷新连接活跃状态
+> - 终端关闭后保活定时器自动停止，无需手动清理
+> - 如需手动停止保活，切换到目标终端后执行命令面板（`Ctrl+Shift+P`）→ `Terminal Commands: 停止当前终端保活`
 
 ### 完整示例配置
 
@@ -209,6 +265,21 @@
     "terminalName": "SSH-服务器"
   },
   "SSH连接(交互输入密码)": "ssh ${input:用户名:root}@${input:主机地址}",
+  "Python训练任务(等待虚拟环境激活)": {
+    "command": "python train.py --epochs 100",
+    "newTerminal": true,
+    "terminalName": "训练任务",
+    "newTerminalDelay": 3000
+  },
+  "SSH连接堡垒机(保活)": {
+    "command": [
+      "ssh user@jump-host",
+      "your_password_here"
+    ],
+    "newTerminal": true,
+    "terminalName": "堡垒机",
+    "keepAlive": 60
+  },
   "拉取并重启服务": [
     "git pull",
     "npm install",
@@ -224,6 +295,8 @@
     "slot": 3
   }
 }
+```
+
 ## 图标说明
 
 | 图标 | 含义 |

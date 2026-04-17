@@ -149,10 +149,106 @@ function delay(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+/**
+ * 管理所有终端的保活定时器
+ * key: terminal 对象，value: { timer, intervalSec }
+ */
+const keepAliveTimers = new Map<vscode.Terminal, { timer: ReturnType<typeof setInterval>; intervalSec: number }>();
+
+/** 状态栏条目（模块级，activate 时初始化） */
+let keepAliveStatusBar: vscode.StatusBarItem | undefined;
+
+/** Output Channel，用于记录保活信号日志（模块级，activate 时初始化） */
+let keepAliveOutputChannel: vscode.OutputChannel | undefined;
+
+/**
+ * 格式化当前时间为 HH:MM:SS
+ */
+function formatTime(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+}
+
+/**
+ * 刷新状态栏显示：根据当前活动终端是否有保活来更新
+ */
+function refreshKeepAliveStatusBar(): void {
+  if (!keepAliveStatusBar) { return; }
+  const active = vscode.window.activeTerminal;
+  if (active && keepAliveTimers.has(active)) {
+    const { intervalSec } = keepAliveTimers.get(active)!;
+    keepAliveStatusBar.text = `$(pulse) 保活中 ${intervalSec}s`;
+    keepAliveStatusBar.tooltip = `终端「${active.name}」保活运行中，每 ${intervalSec} 秒发送一次信号\n点击停止保活`;
+    keepAliveStatusBar.command = 'terminalCommands.stopKeepAlive';
+    keepAliveStatusBar.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
+    keepAliveStatusBar.show();
+  } else {
+    keepAliveStatusBar.hide();
+  }
+}
+
+/**
+ * 为指定终端启动保活定时器
+ * 每隔 intervalSec 秒向终端发送一个空字符串（不执行任何命令，仅触发输入防止超时）
+ */
+function startKeepAlive(terminal: vscode.Terminal, intervalSec: number): void {
+  stopKeepAlive(terminal); // 避免重复启动，先清除旧定时器
+  keepAliveOutputChannel?.appendLine(
+    `[${formatTime()}] 启动保活：终端「${terminal.name}」，间隔 ${intervalSec} 秒`
+  );
+  const timer = setInterval(() => {
+    // 发送空字符串：不会执行任何命令，但可刷新 SSH 连接的活跃状态
+    terminal.sendText('', false);
+    keepAliveOutputChannel?.appendLine(
+      `[${formatTime()}] 保活信号已发送 → 终端「${terminal.name}」`
+    );
+  }, intervalSec * 1000);
+  keepAliveTimers.set(terminal, { timer, intervalSec });
+  refreshKeepAliveStatusBar();
+}
+
+/**
+ * 停止指定终端的保活定时器
+ */
+function stopKeepAlive(terminal: vscode.Terminal): void {
+  const entry = keepAliveTimers.get(terminal);
+  if (entry !== undefined) {
+    clearInterval(entry.timer);
+    keepAliveTimers.delete(terminal);
+    keepAliveOutputChannel?.appendLine(
+      `[${formatTime()}] 停止保活：终端「${terminal.name}」`
+    );
+    refreshKeepAliveStatusBar();
+  }
+}
+
 export function activate(context: vscode.ExtensionContext) {
   console.log('Terminal Commands 插件已激活');
 
   const commandsProvider = new CommandsProvider(context);
+
+  // 初始化 Output Channel（用于记录保活信号日志）
+  keepAliveOutputChannel = vscode.window.createOutputChannel('Terminal Commands 保活日志');
+  context.subscriptions.push(keepAliveOutputChannel);
+
+  // 初始化状态栏条目（右下角显示保活状态）
+  keepAliveStatusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  context.subscriptions.push(keepAliveStatusBar);
+
+  // 监听终端关闭事件，自动清理保活定时器并刷新状态栏
+  context.subscriptions.push(
+    vscode.window.onDidCloseTerminal(terminal => {
+      stopKeepAlive(terminal);
+    })
+  );
+
+  // 监听活动终端切换事件，刷新状态栏
+  context.subscriptions.push(
+    vscode.window.onDidChangeActiveTerminal(() => {
+      refreshKeepAliveStatusBar();
+    })
+  );
 
   const treeView = vscode.window.createTreeView('terminalCommandsView', {
     treeDataProvider: commandsProvider,
@@ -186,12 +282,24 @@ export function activate(context: vscode.ExtensionContext) {
         // 新开一个终端
         const termName = opts.terminalName || 'Terminal Commands';
         terminal = vscode.window.createTerminal(termName);
+        terminal.show(true);
+
+        // 新建终端时，若命令配置了 newTerminalDelay，则等待指定时间后再执行命令
+        // 适用于终端启动时会自动激活 Python 虚拟环境或执行其他初始化脚本的场景
+        if (opts.newTerminalDelay && opts.newTerminalDelay > 0) {
+          await delay(opts.newTerminalDelay);
+        }
       } else {
         // 复用当前活动终端，没有则创建
         terminal = vscode.window.activeTerminal
           ?? vscode.window.createTerminal('Terminal Commands');
+        terminal.show(true);
       }
-      terminal.show(true);
+
+      // 启动保活定时器（配置了 keepAlive 时，新建终端或复用终端均支持）
+      if (opts.keepAlive && opts.keepAlive > 0) {
+        startKeepAlive(terminal, opts.keepAlive);
+      }
 
       // 逐条发送命令
       // 若当前命令是 SSH 命令，且后面还有命令（如密码），则延迟发送后续命令
@@ -208,6 +316,81 @@ export function activate(context: vscode.ExtensionContext) {
             .get<number>('sshPasswordDelay', 2000);
           await delay(sshPasswordDelay);
         }
+      }
+    }
+  );
+
+  // 注册：手动为当前活动终端启动保活
+  const startKeepAliveDisposable = vscode.commands.registerCommand(
+    'terminalCommands.startKeepAlive',
+    async () => {
+      const active = vscode.window.activeTerminal;
+      if (!active) {
+        vscode.window.showWarningMessage('没有活动的终端，请先打开或切换到需要保活的终端。');
+        return;
+      }
+
+      // 若该终端已有保活运行，先提示当前状态并询问是否重新设置
+      const existing = keepAliveTimers.get(active);
+      if (existing) {
+        const choice = await vscode.window.showInformationMessage(
+          `终端「${active.name}」保活已在运行（每 ${existing.intervalSec} 秒）。`,
+          { modal: false },
+          '重新设置间隔',
+          '停止保活'
+        );
+        if (choice === '停止保活') {
+          stopKeepAlive(active);
+          vscode.window.showInformationMessage(`已停止终端「${active.name}」的保活。`);
+        } else if (choice === '重新设置间隔') {
+          // 继续往下弹输入框
+        } else {
+          return; // 用户关闭提示，不做任何操作
+        }
+        // 若选择"停止保活"则直接返回，不再弹输入框
+        if (choice === '停止保活') { return; }
+      }
+
+      // 弹出输入框让用户填写保活间隔
+      const input = await vscode.window.showInputBox({
+        title: '启动终端保活',
+        prompt: `为终端「${active.name}」设置保活间隔（秒）`,
+        value: String(existing?.intervalSec ?? 60),
+        placeHolder: '例如：60（每 60 秒发送一次保活信号）',
+        ignoreFocusOut: true,
+        validateInput: v => {
+          const n = Number(v);
+          if (!v || isNaN(n) || n <= 0) {
+            return '请输入大于 0 的整数秒数';
+          }
+          return undefined;
+        }
+      });
+      if (input === undefined) {
+        return; // 用户取消
+      }
+      const intervalSec = Math.max(1, Math.floor(Number(input)));
+      startKeepAlive(active, intervalSec);
+      vscode.window.showInformationMessage(
+        `已为终端「${active.name}」启动保活，每 ${intervalSec} 秒发送一次保活信号。`
+      );
+    }
+  );
+
+  // 注册：停止指定终端的保活（手动停止当前活动终端的保活）
+  const stopKeepAliveDisposable = vscode.commands.registerCommand(
+    'terminalCommands.stopKeepAlive',
+    () => {
+      const active = vscode.window.activeTerminal;
+      if (!active) {
+        vscode.window.showWarningMessage('没有活动的终端。');
+        return;
+      }
+      if (keepAliveTimers.has(active)) {
+        stopKeepAlive(active);
+        vscode.window.showInformationMessage(`已停止终端「${active.name}」的保活。`);
+      } else {
+        vscode.window.showInformationMessage(`终端「${active.name}」没有运行中的保活。`);
       }
     }
   );
@@ -254,6 +437,8 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     treeView,
     runCommandDisposable,
+    startKeepAliveDisposable,
+    stopKeepAliveDisposable,
     refreshDisposable,
     openConfigDisposable,
     ...slotDisposables

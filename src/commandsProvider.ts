@@ -13,6 +13,21 @@ export interface CommandConfigObject {
   /** 新终端的名称，仅 newTerminal=true 时有效 */
   terminalName?: string;
   /**
+   * 新建终端后等待多少毫秒再执行命令（仅 newTerminal=true 时有效）。
+   * 适用于终端启动时会自动激活 Python 虚拟环境或执行其他初始化脚本的场景，
+   * 确保环境就绪后再发送命令。例如设为 3000 表示等待 3 秒。
+   * 默认不设置（不等待）。
+   */
+  newTerminalDelay?: number;
+  /**
+   * 终端保活间隔（秒）。设置后插件会定期向终端发送空白字符，防止 SSH 等连接因无操作超时断开。
+   * 例如设为 60 表示每 60 秒发送一次保活信号。
+   * 新建终端（newTerminal=true）或复用当前终端均支持，终端关闭后自动停止。
+   * 也可通过命令面板「Terminal Commands: 启动当前终端保活」手动为任意终端启动保活。
+   * 不需要保活时不设置此字段。
+   */
+  keepAlive?: number;
+  /**
    * 绑定快捷键槽位（1-9）
    * 槽位对应默认快捷键：Ctrl+Shift+1 ~ Ctrl+Shift+9（Mac: Cmd+Shift+1 ~ Cmd+Shift+9）
    * 可在 VSCode 键盘快捷键设置中自定义（搜索 terminalCommands.runSlot）
@@ -54,13 +69,15 @@ export function normalizeCommands(config: CommandConfig): string[] {
 /**
  * 从 CommandConfig 中提取选项
  */
-export function extractCommandOptions(config: CommandConfig): { newTerminal: boolean; terminalName?: string; slot?: number } {
+export function extractCommandOptions(config: CommandConfig): { newTerminal: boolean; terminalName?: string; newTerminalDelay?: number; keepAlive?: number; slot?: number } {
   if (typeof config === 'string' || Array.isArray(config)) {
     return { newTerminal: false };
   }
   return {
     newTerminal: config.newTerminal === true,
     terminalName: config.terminalName,
+    newTerminalDelay: config.newTerminalDelay,
+    keepAlive: config.keepAlive,
     slot: config.slot
   };
 }
