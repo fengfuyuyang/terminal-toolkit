@@ -1,6 +1,6 @@
-# Terminal Commands
+# Terminal Toolkit
 
-一个 VSCode 插件，让你在侧边栏管理并一键发送预设命令到终端，支持动态参数输入、多命令顺序执行、SSH 自动密码填充、新开终端执行、**新建终端延迟等待**、**终端保活**和**键盘快捷键**。
+一个 VSCode 插件，让你在侧边栏管理并一键发送预设命令到终端，支持动态参数输入、多命令顺序执行、SSH 自动密码填充、新开终端执行、**新建终端延迟等待**、**终端保活（信号可配置）**和**键盘快捷键**。
 
 ## 功能特性
 
@@ -20,11 +20,11 @@
 
 ## 安装方式
 
-在 VSCode 中：`Extensions` → `...` → `Install from VSIX...` → 选择 `terminal-commands.vsix`
+在 VSCode 中：`Extensions` → `...` → `Install from VSIX...` → 选择 `terminal-toolkit-1.0.0.vsix`
 
 ## 配置文件格式
 
-插件默认读取工作区根目录下的 `.vscode/terminal-commands.json`。
+插件默认读取工作区根目录下的 `.vscode/terminal-toolkit.json`。
 
 ### 普通命令（字符串）
 
@@ -90,7 +90,7 @@
 
 > **原理**：插件检测到第一行为 `ssh` 命令时，自动延迟等待终端出现密码提示，再发送下一行内容作为密码。
 >
-> 等待时间默认 **2000ms**，网络较慢时可在设置中调大 `terminalCommands.sshPasswordDelay`。
+> 等待时间默认 **2000ms**，网络较慢时可在设置中调大 `terminalToolkit.sshPasswordDelay`。
 
 也可以结合 `newTerminal` 在新终端中执行（见下节）：
 
@@ -142,7 +142,7 @@
 | slot: 8 | `Ctrl+Shift+8` | `Cmd+Shift+8` |
 | slot: 9 | `Ctrl+Shift+9` | `Cmd+Shift+9` |
 
-> **自定义快捷键**：在 VSCode 键盘快捷键设置（`Ctrl+K Ctrl+S`）中搜索 `terminalCommands.runSlot`，可为每个槽位重新绑定任意快捷键。
+> **自定义快捷键**：在 VSCode 键盘快捷键设置（`Ctrl+K Ctrl+S`）中搜索 `terminalToolkit.runSlot`，可为每个槽位重新绑定任意快捷键。
 
 > **注意**：每个槽位只能绑定一个命令。若某槽位未绑定命令，按下快捷键时会弹出提示。
 
@@ -179,6 +179,7 @@
 | `terminalName` | `string` | ❌ | 新终端的名称，仅 `newTerminal: true` 时有效 |
 | `newTerminalDelay` | `number` | ❌ | 新建终端后等待多少毫秒再执行命令，仅 `newTerminal: true` 时有效。适用于终端启动时自动激活 Python 虚拟环境等场景 |
 | `keepAlive` | `number` | ❌ | 终端保活间隔（秒），仅 `newTerminal: true` 时有效。定期发送心跳防止 SSH 连接超时断开，终端关闭后自动停止 |
+| `keepAliveSignal` | `string` | ❌ | 保活信号字节串。覆盖全局 `terminalToolkit.keepAliveSignal`，默认 `" \b"`（空格+退格） |
 | `slot` | `number` | ❌ | 绑定快捷键槽位（1-9），对应 `Ctrl+Shift+N` |
 
 ### 新建终端延迟等待（newTerminalDelay）
@@ -230,10 +231,12 @@ SSH 连接堡垒机或目标机时，服务器通常会在一段时间无操作�
 ```
 
 > **说明**：
-> - `keepAlive` 单位为**秒**，仅在 `newTerminal: true` 时生效
-> - 插件每隔指定秒数向终端发送一个空字符（不执行任何命令），刷新连接活跃状态
+> - `keepAlive` 单位为**秒**
+> - 插件每隔指定秒数向终端发送一段保活信号字节（默认空格+退格 `" \b"`，shell 行编辑器会立即抹除，对用户无感）
+> - 信号字节可通过全局设置 `terminalToolkit.keepAliveSignal` 修改，或在命令配置中加 `"keepAliveSignal": "..."` 单独覆盖（适配只认特定字节的堡垒机）
 > - 终端关闭后保活定时器自动停止，无需手动清理
-> - 如需手动停止保活，切换到目标终端后执行命令面板（`Ctrl+Shift+P`）→ `Terminal Commands: 停止当前终端保活`
+> - 详细日志可在「输出」面板下拉选择「Terminal Toolkit」查看（`[KeepAlive]` 前缀）
+> - 如需手动停止保活，切换到目标终端后执行命令面板（`Ctrl+Shift+P`）→ `Terminal Toolkit: 停止当前终端保活`
 
 ### 完整示例配置
 
@@ -318,8 +321,9 @@ SSH 连接堡垒机或目标机时，服务器通常会在一段时间无操作�
 
 | 设置项 | 类型 | 默认值 | 说明 |
 |--------|------|--------|------|
-| `terminalCommands.configFile` | string | `""` | 自定义配置文件路径。留空则使用工作区 `.vscode/terminal-commands.json` |
-| `terminalCommands.sshPasswordDelay` | number | `2000` | SSH 命令发送后等待密码提示的延迟时间（毫秒）。网络较慢时可适当增大 |
+| `terminalToolkit.configFile` | string | `""` | 自定义配置文件路径。留空则使用工作区 `.vscode/terminal-toolkit.json` |
+| `terminalToolkit.sshPasswordDelay` | number | `2000` | SSH 命令发送后等待密码提示的延迟时间（毫秒）。网络较慢时可适当增大 |
+| `terminalToolkit.keepAliveSignal` | string | `" \b"` | 全局保活信号字节串。默认空格+退格，shell 行编辑器会立即抹除。命令级 `keepAliveSignal` 字段可覆盖此值 |
 
 ## 开发与构建
 
@@ -334,7 +338,7 @@ npm run compile
 npm run watch
 
 # 打包为 .vsix
-npx vsce package --allow-missing-repository --out terminal-commands.vsix
+npx vsce package --allow-missing-repository --out terminal-toolkit-1.0.0.vsix
 ```
 
 ## 许可证

@@ -1,8 +1,8 @@
 {
-  "name": "terminal-commands",
-  "displayName": "Terminal Commands",
-  "description": "在侧边栏显示预设命令列表，点击即可发送到当前终端",
-  "version": "1.0.5",
+  "name": "terminal-toolkit",
+  "displayName": "Terminal Toolkit",
+  "description": "在侧边栏显示预设命令列表，点击即可发送到终端，支持 SSH 自动登录、终端保活、占位符输入等",
+  "version": "1.0.0",
   "publisher": "local-dev",
   "engines": {
     "vscode": "^1.74.0"
@@ -13,175 +13,84 @@
   "keywords": [
     "terminal",
     "commands",
-    "shortcuts"
+    "shortcuts",
+    "ssh",
+    "keep-alive"
   ],
   "activationEvents": [
-    "onView:terminalCommandsView"
+    "onView:terminalToolkitView"
   ],
   "main": "./out/extension.js",
   "contributes": {
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "terminal-commands-container",
-          "title": "Terminal Commands",
+          "id": "terminal-toolkit-container",
+          "title": "Terminal Toolkit",
           "icon": "$(terminal)"
         }
       ]
     },
     "views": {
-      "terminal-commands-container": [
+      "terminal-toolkit-container": [
         {
-          "id": "terminalCommandsView",
+          "id": "terminalToolkitView",
           "name": "预设命令列表"
         }
       ]
     },
     "commands": [
-      {
-        "command": "terminalCommands.runCommand",
-        "title": "发送命令到终端"
-      },
-      {
-        "command": "terminalCommands.startKeepAlive",
-        "title": "Terminal Commands: 启动当前终端保活",
-        "icon": "$(pulse)"
-      },
-      {
-        "command": "terminalCommands.stopKeepAlive",
-        "title": "Terminal Commands: 停止当前终端保活",
-        "icon": "$(debug-stop)"
-      },
-      {
-        "command": "terminalCommands.refreshCommands",
-        "title": "刷新命令列表",
-        "icon": "$(refresh)"
-      },
-      {
-        "command": "terminalCommands.openConfig",
-        "title": "打开配置文件",
-        "icon": "$(gear)"
-      },
-      {
-        "command": "terminalCommands.runSlot1",
-        "title": "Terminal Commands: 执行快捷键槽位 1"
-      },
-      {
-        "command": "terminalCommands.runSlot2",
-        "title": "Terminal Commands: 执行快捷键槽位 2"
-      },
-      {
-        "command": "terminalCommands.runSlot3",
-        "title": "Terminal Commands: 执行快捷键槽位 3"
-      },
-      {
-        "command": "terminalCommands.runSlot4",
-        "title": "Terminal Commands: 执行快捷键槽位 4"
-      },
-      {
-        "command": "terminalCommands.runSlot5",
-        "title": "Terminal Commands: 执行快捷键槽位 5"
-      },
-      {
-        "command": "terminalCommands.runSlot6",
-        "title": "Terminal Commands: 执行快捷键槽位 6"
-      },
-      {
-        "command": "terminalCommands.runSlot7",
-        "title": "Terminal Commands: 执行快捷键槽位 7"
-      },
-      {
-        "command": "terminalCommands.runSlot8",
-        "title": "Terminal Commands: 执行快捷键槽位 8"
-      },
-      {
-        "command": "terminalCommands.runSlot9",
-        "title": "Terminal Commands: 执行快捷键槽位 9"
-      }
+      { "command": "terminalToolkit.runCommand", "title": "发送命令到终端" },
+      { "command": "terminalToolkit.startKeepAlive", "title": "Terminal Toolkit: 启动当前终端保活", "icon": "$(pulse)" },
+      { "command": "terminalToolkit.stopKeepAlive", "title": "Terminal Toolkit: 停止当前终端保活", "icon": "$(debug-stop)" },
+      { "command": "terminalToolkit.refreshCommands", "title": "刷新命令列表", "icon": "$(refresh)" },
+      { "command": "terminalToolkit.openConfig", "title": "打开配置文件", "icon": "$(gear)" },
+      { "command": "terminalToolkit.runSlot1", "title": "Terminal Toolkit: 执行快捷键槽位 1" },
+      { "command": "terminalToolkit.runSlot2", "title": "Terminal Toolkit: 执行快捷键槽位 2" },
+      { "command": "terminalToolkit.runSlot3", "title": "Terminal Toolkit: 执行快捷键槽位 3" },
+      { "command": "terminalToolkit.runSlot4", "title": "Terminal Toolkit: 执行快捷键槽位 4" },
+      { "command": "terminalToolkit.runSlot5", "title": "Terminal Toolkit: 执行快捷键槽位 5" },
+      { "command": "terminalToolkit.runSlot6", "title": "Terminal Toolkit: 执行快捷键槽位 6" },
+      { "command": "terminalToolkit.runSlot7", "title": "Terminal Toolkit: 执行快捷键槽位 7" },
+      { "command": "terminalToolkit.runSlot8", "title": "Terminal Toolkit: 执行快捷键槽位 8" },
+      { "command": "terminalToolkit.runSlot9", "title": "Terminal Toolkit: 执行快捷键槽位 9" }
     ],
     "keybindings": [
-      {
-        "command": "terminalCommands.runSlot1",
-        "key": "ctrl+shift+1",
-        "mac": "cmd+shift+1"
-      },
-      {
-        "command": "terminalCommands.runSlot2",
-        "key": "ctrl+shift+2",
-        "mac": "cmd+shift+2"
-      },
-      {
-        "command": "terminalCommands.runSlot3",
-        "key": "ctrl+shift+3",
-        "mac": "cmd+shift+3"
-      },
-      {
-        "command": "terminalCommands.runSlot4",
-        "key": "ctrl+shift+4",
-        "mac": "cmd+shift+4"
-      },
-      {
-        "command": "terminalCommands.runSlot5",
-        "key": "ctrl+shift+5",
-        "mac": "cmd+shift+5"
-      },
-      {
-        "command": "terminalCommands.runSlot6",
-        "key": "ctrl+shift+6",
-        "mac": "cmd+shift+6"
-      },
-      {
-        "command": "terminalCommands.runSlot7",
-        "key": "ctrl+shift+7",
-        "mac": "cmd+shift+7"
-      },
-      {
-        "command": "terminalCommands.runSlot8",
-        "key": "ctrl+shift+8",
-        "mac": "cmd+shift+8"
-      },
-      {
-        "command": "terminalCommands.runSlot9",
-        "key": "ctrl+shift+9",
-        "mac": "cmd+shift+9"
-      }
+      { "command": "terminalToolkit.runSlot1", "key": "ctrl+shift+1", "mac": "cmd+shift+1" },
+      { "command": "terminalToolkit.runSlot2", "key": "ctrl+shift+2", "mac": "cmd+shift+2" },
+      { "command": "terminalToolkit.runSlot3", "key": "ctrl+shift+3", "mac": "cmd+shift+3" },
+      { "command": "terminalToolkit.runSlot4", "key": "ctrl+shift+4", "mac": "cmd+shift+4" },
+      { "command": "terminalToolkit.runSlot5", "key": "ctrl+shift+5", "mac": "cmd+shift+5" },
+      { "command": "terminalToolkit.runSlot6", "key": "ctrl+shift+6", "mac": "cmd+shift+6" },
+      { "command": "terminalToolkit.runSlot7", "key": "ctrl+shift+7", "mac": "cmd+shift+7" },
+      { "command": "terminalToolkit.runSlot8", "key": "ctrl+shift+8", "mac": "cmd+shift+8" },
+      { "command": "terminalToolkit.runSlot9", "key": "ctrl+shift+9", "mac": "cmd+shift+9" }
     ],
     "menus": {
       "view/title": [
-        {
-          "command": "terminalCommands.startKeepAlive",
-          "when": "view == terminalCommandsView",
-          "group": "navigation"
-        },
-        {
-          "command": "terminalCommands.stopKeepAlive",
-          "when": "view == terminalCommandsView",
-          "group": "navigation"
-        },
-        {
-          "command": "terminalCommands.refreshCommands",
-          "when": "view == terminalCommandsView",
-          "group": "navigation"
-        },
-        {
-          "command": "terminalCommands.openConfig",
-          "when": "view == terminalCommandsView",
-          "group": "navigation"
-        }
+        { "command": "terminalToolkit.startKeepAlive", "when": "view == terminalToolkitView", "group": "navigation" },
+        { "command": "terminalToolkit.stopKeepAlive",  "when": "view == terminalToolkitView", "group": "navigation" },
+        { "command": "terminalToolkit.refreshCommands","when": "view == terminalToolkitView", "group": "navigation" },
+        { "command": "terminalToolkit.openConfig",     "when": "view == terminalToolkitView", "group": "navigation" }
       ]
     },
     "configuration": {
-      "title": "Terminal Commands",
+      "title": "Terminal Toolkit",
       "properties": {
-        "terminalCommands.configFile": {
+        "terminalToolkit.configFile": {
           "type": "string",
           "default": "",
-          "description": "预设命令配置文件路径（JSON格式）。留空则使用工作区根目录下的 .vscode/terminal-commands.json"
+          "description": "预设命令配置文件路径（JSON格式）。留空则使用工作区根目录下的 .vscode/terminal-toolkit.json"
         },
-        "terminalCommands.sshPasswordDelay": {
+        "terminalToolkit.sshpasswordDelay": {
           "type": "number",
           "default": 2000,
           "description": "SSH 命令发送后等待密码提示的延迟时间（毫秒）。当命令列表第一行为 ssh 命令、第二行为密码时，插件会在此延迟后自动发送密码。默认 2000ms，网络较慢时可适当增大。"
+        },
+        "terminalToolkit.keepAliveSignal": {
+          "type": "string",
+          "default": " \b",
+          "description": "保活信号字节串。默认为空格+退格（\\u0020\\u0008），shell 行编辑器会立即抹除，对用户视觉无影响但能透传多层 SSH。特殊堡垒机可改为 \\u0000 等。命令配置中的 keepAliveSignal 字段会覆盖此全局设置。"
         }
       }
     }

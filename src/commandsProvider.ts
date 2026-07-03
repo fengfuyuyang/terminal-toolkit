@@ -20,17 +20,22 @@ export interface CommandConfigObject {
    */
   newTerminalDelay?: number;
   /**
-   * 终端保活间隔（秒）。设置后插件会定期向终端发送空白字符，防止 SSH 等连接因无操作超时断开。
+   * 终端保活间隔（秒）。设置后插件会定期向终端发送保活信号，防止 SSH 等连接因无操作超时断开。
    * 例如设为 60 表示每 60 秒发送一次保活信号。
    * 新建终端（newTerminal=true）或复用当前终端均支持，终端关闭后自动停止。
-   * 也可通过命令面板「Terminal Commands: 启动当前终端保活」手动为任意终端启动保活。
+   * 也可通过命令面板「Terminal Toolkit: 启动当前终端保活」手动为任意终端启动保活。
    * 不需要保活时不设置此字段。
    */
   keepAlive?: number;
   /**
+   * 保活信号字节串。覆盖全局配置 terminalToolkit.keepAliveSignal。
+   * 默认空格+退格（" \b"）。特殊堡垒机可改为其他字节，如 " "。
+   */
+  keepAliveSignal?: string;
+  /**
    * 绑定快捷键槽位（1-9）
    * 槽位对应默认快捷键：Ctrl+Shift+1 ~ Ctrl+Shift+9（Mac: Cmd+Shift+1 ~ Cmd+Shift+9）
-   * 可在 VSCode 键盘快捷键设置中自定义（搜索 terminalCommands.runSlot）
+   * 可在 VSCode 键盘快捷键设置中自定义（搜索 terminalToolkit.runSlot）
    */
   slot?: number;
 }
@@ -69,7 +74,14 @@ export function normalizeCommands(config: CommandConfig): string[] {
 /**
  * 从 CommandConfig 中提取选项
  */
-export function extractCommandOptions(config: CommandConfig): { newTerminal: boolean; terminalName?: string; newTerminalDelay?: number; keepAlive?: number; slot?: number } {
+export function extractCommandOptions(config: CommandConfig): {
+  newTerminal: boolean;
+  terminalName?: string;
+  newTerminalDelay?: number;
+  keepAlive?: number;
+  keepAliveSignal?: string;
+  slot?: number;
+} {
   if (typeof config === 'string' || Array.isArray(config)) {
     return { newTerminal: false };
   }
@@ -78,6 +90,7 @@ export function extractCommandOptions(config: CommandConfig): { newTerminal: boo
     terminalName: config.terminalName,
     newTerminalDelay: config.newTerminalDelay,
     keepAlive: config.keepAlive,
+    keepAliveSignal: config.keepAliveSignal,
     slot: config.slot
   };
 }
@@ -152,7 +165,7 @@ export class CommandItem extends vscode.TreeItem {
       : `${newTerminalTag}${slotTag}${desc}`;
 
     this.command = {
-      command: 'terminalCommands.runCommand',
+      command: 'terminalToolkit.runCommand',
       title: '发送命令到终端',
       arguments: [commandConfig]
     };
@@ -204,17 +217,29 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
   }
 
   /**
+   * 反查某条命令配置对应的别名（用于日志）。
+   * 比较使用引用相等：因为 VSCode 把同一个 config 对象通过 arguments 透传，
+   * 所以引用比较即可命中。
+   */
+  findAliasFor(config: CommandConfig): string | undefined {
+    for (const [alias, c] of Object.entries(this.commands)) {
+      if (c === config) { return alias; }
+    }
+    return undefined;
+  }
+
+  /**
    * 获取配置文件路径
    */
   getConfigFilePath(): string | undefined {
-    const configuredPath = vscode.workspace.getConfiguration('terminalCommands').get<string>('configFile');
+    const configuredPath = vscode.workspace.getConfiguration('terminalToolkit').get<string>('configFile');
     if (configuredPath && configuredPath.trim() !== '') {
       return configuredPath;
     }
 
     const workspaceFolders = vscode.workspace.workspaceFolders;
     if (workspaceFolders && workspaceFolders.length > 0) {
-      return path.join(workspaceFolders[0].uri.fsPath, '.vscode', 'terminal-commands.json');
+      return path.join(workspaceFolders[0].uri.fsPath, '.vscode', 'terminal-toolkit.json');
     }
 
     return undefined;
@@ -315,15 +340,22 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
   }
 
   /**
-   * 设置文件监听器，配置文件变更时自动刷新
+   * 设置文件监听器，配置文件变更时自动刷新。
+   * 使用 RelativePattern 监听已解析的实际配置路径（含自定义 configFile 的情况），
+   * 而不是写死的 `**\/.vscode/terminal-toolkit.json` 模式。
    */
   private setupFileWatcher(): void {
-    const pattern = '**/.vscode/terminal-commands.json';
+    const configPath = this.getConfigFilePath();
+    if (!configPath) { return; }
+
+    const dir = path.dirname(configPath);
+    const file = path.basename(configPath);
+    const pattern = new vscode.RelativePattern(vscode.Uri.file(dir), file);
     this.configWatcher = vscode.workspace.createFileSystemWatcher(pattern);
 
     this.configWatcher.onDidChange(() => {
       this.refresh();
-      vscode.window.showInformationMessage('Terminal Commands: 配置文件已更新，命令列表已刷新。');
+      vscode.window.showInformationMessage('Terminal Toolkit: 配置文件已更新，命令列表已刷新。');
     });
 
     this.configWatcher.onDidCreate(() => {
@@ -359,7 +391,7 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
       hint.iconPath = new vscode.ThemeIcon('info');
       hint.tooltip = '点击右上角齿轮图标打开配置文件，添加预设命令';
       hint.command = {
-        command: 'terminalCommands.openConfig',
+        command: 'terminalToolkit.openConfig',
         title: '打开配置文件',
         arguments: []
       };
