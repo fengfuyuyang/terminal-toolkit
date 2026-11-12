@@ -1,6 +1,6 @@
 # Terminal Toolkit
 
-一个 VSCode 插件，让你在侧边栏管理并一键发送预设命令到终端，支持动态参数输入、多命令顺序执行、SSH 自动密码填充、新开终端执行、**新建终端延迟等待**、**终端保活（信号可配置）**和**键盘快捷键**。
+一个 VSCode 插件，让你在侧边栏管理并一键发送预设命令到终端，支持动态参数输入、多命令发送、SSH 登录、新开终端执行、**新建终端延迟等待**和**键盘快捷键**。
 
 ## 功能特性
 
@@ -8,12 +8,11 @@
 - ⚡ 点击命令即可发送到当前活动终端
 - ⌨️ 支持为命令绑定**快捷键槽位**（`Ctrl+Shift+1` ~ `Ctrl+Shift+9`），无需点击即可执行
 - ✏️ 支持 `${input:变量名}` 占位符，点击时弹出输入框
-- 🔒 变量名含"密码"/"password"/"pwd"时自动隐藏输入内容
-- 📋 支持多条命令顺序执行（逐条发送到终端，支持 shell 切换、用户切换等场景）
+- 🔒 敏感字段使用隐藏输入框，并避免在插件日志中记录命令和参数内容
+- 📋 支持按顺序向终端发送多条命令
 - 🔑 SSH 命令后跟密码行，自动等待密码提示并填充（无需手动输入）
 - 🖥️ 支持指定命令在**新终端**中执行，并可自定义终端名称
 - ⏳ 支持新建终端后**延迟等待**再执行命令，解决 Python 虚拟环境等自动激活场景
-- 💓 支持**终端保活**，定期发送心跳防止 SSH 等连接因无操作超时断开
 - 📄 通过 JSON 文件灵活配置命令
 - 🔄 配置文件修改后自动刷新列表
 - ➕ 支持自定义配置文件路径
@@ -51,11 +50,11 @@
 - `${input:变量名}` — 弹出输入框，无默认值
 - `${input:变量名:默认值}` — 弹出输入框，预填默认值
 - 同名变量只询问一次，自动复用
-- 变量名含"密码"/"password"/"pwd"时输入内容自动隐藏
+- 敏感字段名（如密码、password、token、secret、apiKey）对应的输入内容会自动隐藏
 
 ### 多条命令顺序执行（数组）
 
-值为字符串数组时，插件会**逐条将命令发送到终端**，完全模拟用户手动逐行输入的行为，支持 `su`、`ssh`、`bash` 等 shell 切换场景：
+值为字符串数组时，插件会按顺序逐条向终端发送命令。插件不等待普通命令执行完成，也无法判断某条命令是否成功；只有 SSH 命令后会按配置延迟再发送下一行。因此它适合发送命令序列，不等同于具备依赖和失败处理的任务编排：
 
 ```json
 {
@@ -73,22 +72,22 @@
 }
 ```
 
-> 多条命令中同样支持 `${input:...}` 占位符，所有命令的参数会在执行前统一收集。
+> 多条命令中同样支持 `${input:...}` 占位符，所有参数会在执行前统一收集。需要交互输入或等待上一条命令完成的流程，建议拆成多个快捷命令或直接在终端操作。
 
-### SSH 自动密码填充（无需手动输入）
+### SSH 密码自动填充
 
-将 `ssh` 命令和密码**分两行**配置，插件会在发送 ssh 命令后自动等待密码提示，然后自动发送密码，**全程无需用户操作**：
+将 `ssh` 命令和密码占位符分两行配置。插件会先弹出输入框收集密码，再发送 SSH 命令，并在设置的延迟后发送密码：
 
 ```json
 {
   "SSH登录服务器": [
-    "ssh root@192.168.1.100",
-    "your_password_here"
+    "ssh ${input:用户名:root}@${input:主机地址}",
+    "${input:SSH密码}"
   ]
 }
 ```
 
-> **原理**：插件检测到第一行为 `ssh` 命令时，自动延迟等待终端出现密码提示，再发送下一行内容作为密码。
+> 密码字段会使用隐藏输入框，且不会写入插件日志。不要把真实密码直接写进 JSON 配置；优先使用 SSH 密钥或 ssh-agent。自动填充依赖固定延迟，遇到慢连接、二次验证或不同认证提示时可能不适用。
 >
 > 等待时间默认 **2000ms**，网络较慢时可在设置中调大 `terminalToolkit.sshPasswordDelay`。
 
@@ -98,8 +97,8 @@
 {
   "SSH登录服务器": {
     "command": [
-      "ssh root@192.168.1.100",
-      "your_password_here"
+      "ssh ${input:用户名:root}@${input:主机地址}",
+      "${input:SSH密码}"
     ],
     "newTerminal": true,
     "terminalName": "SSH-服务器"
@@ -155,7 +154,10 @@
 ```json
 {
   "SSH登录服务器": {
-    "command": ["ssh root@192.168.1.100", "your_password_here"],
+    "command": [
+      "ssh ${input:用户名:root}@${input:主机地址}",
+      "${input:SSH密码}"
+    ],
     "newTerminal": true,
     "terminalName": "SSH-服务器"
   },
@@ -178,8 +180,6 @@
 | `newTerminal` | `boolean` | ❌ | `true` 时每次点击新开一个终端，默认 `false` |
 | `terminalName` | `string` | ❌ | 新终端的名称，仅 `newTerminal: true` 时有效 |
 | `newTerminalDelay` | `number` | ❌ | 新建终端后等待多少毫秒再执行命令，仅 `newTerminal: true` 时有效。适用于终端启动时自动激活 Python 虚拟环境等场景 |
-| `keepAlive` | `number` | ❌ | 终端保活间隔（秒），仅 `newTerminal: true` 时有效。定期发送心跳防止 SSH 连接超时断开，终端关闭后自动停止 |
-| `keepAliveSignal` | `string` | ❌ | 保活信号字节串。覆盖全局 `terminalToolkit.keepAliveSignal`，默认 `" \b"`（空格+退格） |
 | `slot` | `number` | ❌ | 绑定快捷键槽位（1-9），对应 `Ctrl+Shift+N` |
 
 ### 新建终端延迟等待（newTerminalDelay）
@@ -202,41 +202,6 @@
 ```
 
 > **说明**：`newTerminalDelay` 单位为毫秒，仅在 `newTerminal: true` 时生效。根据虚拟环境激活所需时间调整，通常 2000~5000ms 即可。不需要等待的命令无需设置此字段。
-
-### 终端保活（keepAlive）
-
-SSH 连接堡垒机或目标机时，服务器通常会在一段时间无操作后自动断开连接。通过设置 `keepAlive`，插件会定期向终端发送空白心跳，保持连接活跃：
-
-```json
-{
-  "SSH连接堡垒机": {
-    "command": [
-      "ssh user@jump-host",
-      "your_password_here"
-    ],
-    "newTerminal": true,
-    "terminalName": "堡垒机",
-    "keepAlive": 60
-  },
-  "SSH跳转目标机": {
-    "command": [
-      "ssh user@target-host",
-      "target_password_here"
-    ],
-    "newTerminal": true,
-    "terminalName": "目标机",
-    "keepAlive": 60
-  }
-}
-```
-
-> **说明**：
-> - `keepAlive` 单位为**秒**
-> - 插件每隔指定秒数向终端发送一段保活信号字节（默认空格+退格 `" \b"`，shell 行编辑器会立即抹除，对用户无感）
-> - 信号字节可通过全局设置 `terminalToolkit.keepAliveSignal` 修改，或在命令配置中加 `"keepAliveSignal": "..."` 单独覆盖（适配只认特定字节的堡垒机）
-> - 终端关闭后保活定时器自动停止，无需手动清理
-> - 详细日志可在「输出」面板下拉选择「Terminal Toolkit」查看（`[KeepAlive]` 前缀）
-> - 如需手动停止保活，切换到目标终端后执行命令面板（`Ctrl+Shift+P`）→ `Terminal Toolkit: 停止当前终端保活`
 
 ### 完整示例配置
 
@@ -261,8 +226,8 @@ SSH 连接堡垒机或目标机时，服务器通常会在一段时间无操作�
   "新建Git分支": "git checkout -b ${input:新分支名}",
   "SSH登录(自动填充密码)": {
     "command": [
-      "ssh root@192.168.1.100",
-      "your_password_here"
+      "ssh ${input:用户名:root}@${input:主机地址}",
+      "${input:SSH密码}"
     ],
     "newTerminal": true,
     "terminalName": "SSH-服务器"
@@ -273,15 +238,6 @@ SSH 连接堡垒机或目标机时，服务器通常会在一段时间无操作�
     "newTerminal": true,
     "terminalName": "训练任务",
     "newTerminalDelay": 3000
-  },
-  "SSH连接堡垒机(保活)": {
-    "command": [
-      "ssh user@jump-host",
-      "your_password_here"
-    ],
-    "newTerminal": true,
-    "terminalName": "堡垒机",
-    "keepAlive": 60
   },
   "拉取并重启服务": [
     "git pull",
@@ -323,7 +279,6 @@ SSH 连接堡垒机或目标机时，服务器通常会在一段时间无操作�
 |--------|------|--------|------|
 | `terminalToolkit.configFile` | string | `""` | 自定义配置文件路径。留空则使用工作区 `.vscode/terminal-toolkit.json` |
 | `terminalToolkit.sshPasswordDelay` | number | `2000` | SSH 命令发送后等待密码提示的延迟时间（毫秒）。网络较慢时可适当增大 |
-| `terminalToolkit.keepAliveSignal` | string | `" \b"` | 全局保活信号字节串。默认空格+退格，shell 行编辑器会立即抹除。命令级 `keepAliveSignal` 字段可覆盖此值 |
 
 ## 开发与构建
 

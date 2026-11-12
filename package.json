@@ -1,7 +1,7 @@
 {
   "name": "terminal-toolkit",
   "displayName": "Terminal Toolkit",
-  "description": "在侧边栏显示预设命令列表，点击即可发送到终端，支持 SSH 自动登录、终端保活、占位符输入等",
+  "description": "在侧边栏管理预设终端命令，支持参数输入、SSH 登录和快捷键",
   "version": "1.0.0",
   "publisher": "local-dev",
   "engines": {
@@ -14,11 +14,10 @@
     "terminal",
     "commands",
     "shortcuts",
-    "ssh",
-    "keep-alive"
+    "ssh"
   ],
   "activationEvents": [
-    "onView:terminalToolkitView"
+    "onView:terminal-toolkit.commandsView"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -27,22 +26,21 @@
         {
           "id": "terminal-toolkit-container",
           "title": "Terminal Toolkit",
-          "icon": "$(terminal)"
+          "icon": "./resources/terminal-toolkit.svg"
         }
       ]
     },
     "views": {
       "terminal-toolkit-container": [
         {
-          "id": "terminalToolkitView",
-          "name": "预设命令列表"
+          "id": "terminal-toolkit.commandsView",
+          "name": "预设命令列表",
+          "icon": "./resources/terminal-toolkit.svg"
         }
       ]
     },
     "commands": [
       { "command": "terminalToolkit.runCommand", "title": "发送命令到终端" },
-      { "command": "terminalToolkit.startKeepAlive", "title": "Terminal Toolkit: 启动当前终端保活", "icon": "$(pulse)" },
-      { "command": "terminalToolkit.stopKeepAlive", "title": "Terminal Toolkit: 停止当前终端保活", "icon": "$(debug-stop)" },
       { "command": "terminalToolkit.refreshCommands", "title": "刷新命令列表", "icon": "$(refresh)" },
       { "command": "terminalToolkit.openConfig", "title": "打开配置文件", "icon": "$(gear)" },
       { "command": "terminalToolkit.runSlot1", "title": "Terminal Toolkit: 执行快捷键槽位 1" },
@@ -68,10 +66,8 @@
     ],
     "menus": {
       "view/title": [
-        { "command": "terminalToolkit.startKeepAlive", "when": "view == terminalToolkitView", "group": "navigation" },
-        { "command": "terminalToolkit.stopKeepAlive",  "when": "view == terminalToolkitView", "group": "navigation" },
-        { "command": "terminalToolkit.refreshCommands","when": "view == terminalToolkitView", "group": "navigation" },
-        { "command": "terminalToolkit.openConfig",     "when": "view == terminalToolkitView", "group": "navigation" }
+        { "command": "terminalToolkit.refreshCommands","when": "view == terminal-toolkit.commandsView", "group": "navigation" },
+        { "command": "terminalToolkit.openConfig",     "when": "view == terminal-toolkit.commandsView", "group": "navigation" }
       ]
     },
     "configuration": {
@@ -82,15 +78,10 @@
           "default": "",
           "description": "预设命令配置文件路径（JSON格式）。留空则使用工作区根目录下的 .vscode/terminal-toolkit.json"
         },
-        "terminalToolkit.sshpasswordDelay": {
+        "terminalToolkit.sshPasswordDelay": {
           "type": "number",
           "default": 2000,
           "description": "SSH 命令发送后等待密码提示的延迟时间（毫秒）。当命令列表第一行为 ssh 命令、第二行为密码时，插件会在此延迟后自动发送密码。默认 2000ms，网络较慢时可适当增大。"
-        },
-        "terminalToolkit.keepAliveSignal": {
-          "type": "string",
-          "default": " \b",
-          "description": "保活信号字节串。默认为空格+退格（\\u0020\\u0008），shell 行编辑器会立即抹除，对用户视觉无影响但能透传多层 SSH。特殊堡垒机可改为 \\u0000 等。命令配置中的 keepAliveSignal 字段会覆盖此全局设置。"
         }
       }
     }

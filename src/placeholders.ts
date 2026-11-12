@@ -6,7 +6,7 @@ export const PLACEHOLDER_REGEX = /\$\{input:([^}:]+)(?::([^}]*))?\}/g;
  * 变量名是否为密码字段（用于隐藏输入和日志脱敏）
  */
 export function isPasswordField(name: string): boolean {
-  return /密码|password|passwd|pwd/i.test(name);
+  return /密码|password|pass(word|wd)?|pwd|secret|token|api[_ -]?key|credential/i.test(name);
 }
 
 /**

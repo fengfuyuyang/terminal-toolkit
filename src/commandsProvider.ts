@@ -20,19 +20,6 @@ export interface CommandConfigObject {
    */
   newTerminalDelay?: number;
   /**
-   * 终端保活间隔（秒）。设置后插件会定期向终端发送保活信号，防止 SSH 等连接因无操作超时断开。
-   * 例如设为 60 表示每 60 秒发送一次保活信号。
-   * 新建终端（newTerminal=true）或复用当前终端均支持，终端关闭后自动停止。
-   * 也可通过命令面板「Terminal Toolkit: 启动当前终端保活」手动为任意终端启动保活。
-   * 不需要保活时不设置此字段。
-   */
-  keepAlive?: number;
-  /**
-   * 保活信号字节串。覆盖全局配置 terminalToolkit.keepAliveSignal。
-   * 默认空格+退格（" \b"）。特殊堡垒机可改为其他字节，如 " "。
-   */
-  keepAliveSignal?: string;
-  /**
    * 绑定快捷键槽位（1-9）
    * 槽位对应默认快捷键：Ctrl+Shift+1 ~ Ctrl+Shift+9（Mac: Cmd+Shift+1 ~ Cmd+Shift+9）
    * 可在 VSCode 键盘快捷键设置中自定义（搜索 terminalToolkit.runSlot）
@@ -49,9 +36,63 @@ export interface CommandConfigObject {
  * 示例：
  *   "列出文件": "ls -la"
  *   "提交代码": ["git add .", "git commit -m 'msg'", "git push"]
- *   "SSH登录": { "command": ["ssh root@host", "mypassword"], "newTerminal": true, "terminalName": "SSH-服务器" }
+ *   "SSH登录": { "command": ["ssh root@host", "${input:密码}"], "newTerminal": true, "terminalName": "SSH-服务器" }
  */
 export type CommandConfig = string | string[] | CommandConfigObject;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function normalizeCommandValue(value: unknown): string | string[] | undefined {
+  if (typeof value === 'string') {
+    return value.trim() ? value : undefined;
+  }
+  if (!Array.isArray(value) || !value.every(command => typeof command === 'string')) {
+    return undefined;
+  }
+  const commands = value.filter(command => command.trim() !== '');
+  return commands.length > 0 ? commands : undefined;
+}
+
+function parseCommandConfig(value: unknown): CommandConfig | undefined {
+  const normalized = normalizeCommandValue(value);
+  if (normalized !== undefined) {
+    return normalized;
+  }
+  if (!isRecord(value)) {
+    return undefined;
+  }
+
+  const command = normalizeCommandValue(value.command);
+  if (command === undefined) {
+    return undefined;
+  }
+
+  const config: CommandConfigObject = { command };
+  if (typeof value.newTerminal === 'boolean') {
+    config.newTerminal = value.newTerminal;
+  }
+  if (typeof value.terminalName === 'string' && value.terminalName.trim()) {
+    config.terminalName = value.terminalName;
+  }
+  if (
+    typeof value.newTerminalDelay === 'number' &&
+    Number.isFinite(value.newTerminalDelay) &&
+    value.newTerminalDelay >= 0
+  ) {
+    config.newTerminalDelay = value.newTerminalDelay;
+  }
+  if (
+    typeof value.slot === 'number' &&
+    Number.isInteger(value.slot) &&
+    value.slot >= 1 &&
+    value.slot <= 9
+  ) {
+    config.slot = value.slot;
+  }
+  return config;
+}
 
 /**
  * 将 CommandConfig 规范化为字符串数组（仅命令内容）
@@ -63,12 +104,16 @@ export function normalizeCommands(config: CommandConfig): string[] {
   if (Array.isArray(config)) {
     return config.filter(c => typeof c === 'string' && c.trim() !== '');
   }
-  // CommandConfigObject
+  if (!config || typeof config !== 'object') {
+    return [];
+  }
   const cmd = config.command;
   if (typeof cmd === 'string') {
-    return [cmd];
+    return cmd.trim() ? [cmd] : [];
   }
-  return cmd.filter(c => typeof c === 'string' && c.trim() !== '');
+  return Array.isArray(cmd)
+    ? cmd.filter(c => typeof c === 'string' && c.trim() !== '')
+    : [];
 }
 
 /**
@@ -78,8 +123,6 @@ export function extractCommandOptions(config: CommandConfig): {
   newTerminal: boolean;
   terminalName?: string;
   newTerminalDelay?: number;
-  keepAlive?: number;
-  keepAliveSignal?: string;
   slot?: number;
 } {
   if (typeof config === 'string' || Array.isArray(config)) {
@@ -89,8 +132,6 @@ export function extractCommandOptions(config: CommandConfig): {
     newTerminal: config.newTerminal === true,
     terminalName: config.terminalName,
     newTerminalDelay: config.newTerminalDelay,
-    keepAlive: config.keepAlive,
-    keepAliveSignal: config.keepAliveSignal,
     slot: config.slot
   };
 }
@@ -185,10 +226,10 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
 
   private commands: Record<string, CommandConfig> = {};
   private configWatcher: vscode.FileSystemWatcher | undefined;
+  private watcherSubscriptions: vscode.Disposable[] = [];
 
-  constructor(private context: vscode.ExtensionContext) {
-    this.loadCommands();
-    this.setupFileWatcher();
+  constructor() {
+    this.reconfigure();
   }
 
   /**
@@ -196,6 +237,13 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
    */
   refresh(): void {
     this.loadCommands();
+    this._onDidChangeTreeData.fire();
+  }
+
+  reconfigure(): void {
+    this.disposeWatcher();
+    this.loadCommands();
+    this.setupFileWatcher();
     this._onDidChangeTreeData.fire();
   }
 
@@ -232,17 +280,23 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
    * 获取配置文件路径
    */
   getConfigFilePath(): string | undefined {
-    const configuredPath = vscode.workspace.getConfiguration('terminalToolkit').get<string>('configFile');
-    if (configuredPath && configuredPath.trim() !== '') {
-      return configuredPath;
-    }
-
     const workspaceFolders = vscode.workspace.workspaceFolders;
-    if (workspaceFolders && workspaceFolders.length > 0) {
-      return path.join(workspaceFolders[0].uri.fsPath, '.vscode', 'terminal-toolkit.json');
+    const workspacePath = workspaceFolders?.[0]?.uri.fsPath;
+    const configuredPath = vscode.workspace
+      .getConfiguration('terminalToolkit')
+      .get<string>('configFile')
+      ?.trim();
+
+    if (configuredPath) {
+      if (configuredPath.startsWith('file://')) {
+        return vscode.Uri.parse(configuredPath).fsPath;
+      }
+      return path.resolve(workspacePath ?? process.cwd(), configuredPath);
     }
 
-    return undefined;
+    return workspacePath
+      ? path.join(workspacePath, '.vscode', 'terminal-toolkit.json')
+      : undefined;
   }
 
   /**
@@ -261,10 +315,8 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
         fs.mkdirSync(dir, { recursive: true });
       }
       const defaultConfig: Record<string, CommandConfig> = {
-        "列出文件": "ls -la",
         "查看Git状态": "git status",
         "Git日志": "git log --oneline -10",
-        "安装依赖": "npm install",
         "启动开发服务器": {
           "command": "npm run dev",
           "slot": 1
@@ -273,25 +325,16 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
           "command": "npm test",
           "slot": 2
         },
-        "查看进程": "ps aux | grep node",
-        "清屏": "clear",
         "切换Git分支": "git checkout ${input:分支名}",
         "新建Git分支": "git checkout -b ${input:新分支名}",
-        "SSH连接(自动填充密码)": {
+        "SSH连接": {
           "command": [
-            "ssh root@192.168.1.100",
-            "your_password_here"
+            "ssh ${input:用户名:root}@${input:主机地址}",
+            "${input:SSH密码}"
           ],
           "newTerminal": true,
           "terminalName": "SSH-服务器"
         },
-        "SSH连接(交互输入密码)": "ssh ${input:用户名:root}@${input:主机地址}",
-        "拉取并重启服务": [
-          "git pull",
-          "npm install",
-          "npm run build",
-          "pm2 restart all"
-        ],
         "提交代码": {
           "command": [
             "git add .",
@@ -328,7 +371,39 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
       const content = fs.readFileSync(configPath, 'utf-8');
       const parsed = JSON.parse(content);
       if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
-        this.commands = parsed as Record<string, CommandConfig>;
+        const commands: Record<string, CommandConfig> = {};
+        let invalidCount = 0;
+        const slots = new Set<number>();
+        let duplicateSlots = 0;
+
+        for (const [alias, value] of Object.entries(parsed as Record<string, unknown>)) {
+          const command = parseCommandConfig(value);
+          if (!alias.trim() || !command) {
+            invalidCount += 1;
+            continue;
+          }
+          const slot = extractCommandOptions(command).slot;
+          if (slot !== undefined) {
+            if (slots.has(slot)) {
+              duplicateSlots += 1;
+            } else {
+              slots.add(slot);
+            }
+          }
+          commands[alias] = command;
+        }
+        this.commands = commands;
+
+        if (invalidCount > 0) {
+          vscode.window.showWarningMessage(
+            `Terminal Toolkit: 已忽略 ${invalidCount} 个无效命令配置，请检查 JSON 中的命令内容。`
+          );
+        }
+        if (duplicateSlots > 0) {
+          vscode.window.showWarningMessage(
+            `Terminal Toolkit: 有 ${duplicateSlots} 个快捷键槽位重复绑定，重复槽位只会运行列表中的第一条命令。`
+          );
+        }
       } else {
         vscode.window.showErrorMessage('配置文件格式错误：应为 { "命令别名": "命令" 或 ["命令1","命令2"] } 格式的JSON对象。');
         this.commands = {};
@@ -353,20 +428,17 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
     const pattern = new vscode.RelativePattern(vscode.Uri.file(dir), file);
     this.configWatcher = vscode.workspace.createFileSystemWatcher(pattern);
 
-    this.configWatcher.onDidChange(() => {
+    this.watcherSubscriptions.push(this.configWatcher.onDidChange(() => {
       this.refresh();
-      vscode.window.showInformationMessage('Terminal Toolkit: 配置文件已更新，命令列表已刷新。');
-    });
+    }));
 
-    this.configWatcher.onDidCreate(() => {
+    this.watcherSubscriptions.push(this.configWatcher.onDidCreate(() => {
       this.refresh();
-    });
+    }));
 
-    this.configWatcher.onDidDelete(() => {
+    this.watcherSubscriptions.push(this.configWatcher.onDidDelete(() => {
       this.refresh();
-    });
-
-    this.context.subscriptions.push(this.configWatcher);
+    }));
   }
 
   /**
@@ -406,8 +478,14 @@ export class CommandsProvider implements vscode.TreeDataProvider<CommandItem> {
    * 销毁资源
    */
   dispose(): void {
-    if (this.configWatcher) {
-      this.configWatcher.dispose();
-    }
+    this.disposeWatcher();
+    this._onDidChangeTreeData.dispose();
+  }
+
+  private disposeWatcher(): void {
+    this.watcherSubscriptions.forEach(subscription => subscription.dispose());
+    this.watcherSubscriptions = [];
+    this.configWatcher?.dispose();
+    this.configWatcher = undefined;
   }
 }
